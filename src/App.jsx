@@ -9,6 +9,16 @@ const supabase =
     ? createClient(supabaseUrl, supabaseAnonKey)
     : null;
 
+function createEmptySlots(playersList = []) {
+  const firstId = playersList[0]?.id || '';
+  const secondId = playersList[1]?.id || playersList[0]?.id || '';
+  return [
+    { enabled: true, playerA: firstId, playerB: secondId, gamesA: '3', gamesB: '1' },
+    { enabled: true, playerA: firstId, playerB: secondId, gamesA: '3', gamesB: '1' },
+    { enabled: true, playerA: firstId, playerB: secondId, gamesA: '3', gamesB: '1' },
+  ];
+}
+
 function computeStandings(players, matches) {
   const map = new Map();
 
@@ -67,13 +77,19 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [playerA, setPlayerA] = useState('');
-  const [playerB, setPlayerB] = useState('');
-  const [gamesA, setGamesA] = useState('3');
-  const [gamesB, setGamesB] = useState('1');
+
+  const [slots, setSlots] = useState(() => createEmptySlots());
   const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({
+    playerA: '',
+    playerB: '',
+    gamesA: '3',
+    gamesB: '1',
+  });
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const isAdmin =
     !!session?.user?.app_metadata?.role &&
@@ -98,11 +114,17 @@ export default function App() {
     if (pErr || mErr) {
       setError(pErr?.message || mErr?.message || 'Помилка завантаження даних');
     } else {
-      setPlayers(playersData || []);
+      const list = playersData || [];
+      setPlayers(list);
       setMatches(matchesData || []);
-      if ((playersData || []).length >= 2) {
-        setPlayerA((prev) => prev || playersData[0].id);
-        setPlayerB((prev) => prev || playersData[1].id);
+      if (list.length >= 2) {
+        setSlots((prev) =>
+          prev.map((slot) => ({
+            ...slot,
+            playerA: slot.playerA || list[0].id,
+            playerB: slot.playerB || list[1].id,
+          }))
+        );
       }
     }
     setLoading(false);
@@ -166,52 +188,120 @@ export default function App() {
     setEditingId(null);
   }
 
-  async function handleSubmitMatch(e) {
+  function updateSlot(index, patch) {
+    setSlots((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
+    );
+  }
+
+  function validateMatchInput(pA, pB, gAStr, gBStr, labelPrefix = '') {
+    const gA = Number(gAStr);
+    const gB = Number(gBStr);
+
+    if (!pA || !pB || pA === pB) {
+      return `${labelPrefix}Оберіть двох різних гравців.`;
+    }
+    if (!Number.isInteger(gA) || !Number.isInteger(gB) || gA < 0 || gB < 0 || gA === gB) {
+      return `${labelPrefix}Введіть коректний рахунок геймів без нічиєї (наприклад, 3 і 1).`;
+    }
+    return null;
+  }
+
+  async function handleCreateBatch(e) {
     e.preventDefault();
     setError('');
     if (!supabase || !isAdmin) return;
 
-    const gA = Number(gamesA);
-    const gB = Number(gamesB);
+    const activeSlots = slots
+      .map((slot, index) => ({ ...slot, index }))
+      .filter((slot) => slot.enabled);
 
-    if (!playerA || !playerB || playerA === playerB) {
-      setError('Оберіть двох різних гравців.');
-      return;
-    }
-    if (!Number.isInteger(gA) || !Number.isInteger(gB) || gA < 0 || gB < 0 || gA === gB) {
-      setError('Введіть коректний рахунок геймів без нічиєї (наприклад, 3 і 1).');
+    if (activeSlots.length === 0) {
+      setError('Увімкніть хоча б один матч для додавання.');
       return;
     }
 
-    const payload = {
-      player_a_id: playerA,
-      player_b_id: playerB,
-      games_a: gA,
-      games_b: gB,
-    };
+    const payloads = [];
+    for (const slot of activeSlots) {
+      const prefix = activeSlots.length > 1 ? `Матч ${slot.index + 1}: ` : '';
+      const msg = validateMatchInput(
+        slot.playerA,
+        slot.playerB,
+        slot.gamesA,
+        slot.gamesB,
+        prefix
+      );
+      if (msg) {
+        setError(msg);
+        return;
+      }
+      payloads.push({
+        player_a_id: slot.playerA,
+        player_b_id: slot.playerB,
+        games_a: Number(slot.gamesA),
+        games_b: Number(slot.gamesB),
+      });
+    }
 
-    const res = editingId
-      ? await supabase.from('matches').update(payload).eq('id', editingId)
-      : await supabase.from('matches').insert(payload);
+    setSaving(true);
+    const { error: insErr } = await supabase.from('matches').insert(payloads);
+    setSaving(false);
 
-    if (res.error) {
-      setError(res.error.message);
+    if (insErr) {
+      setError(insErr.message);
       return;
     }
 
-    setEditingId(null);
-    setGamesA('3');
-    setGamesB('1');
+    setSlots(createEmptySlots(players));
     await loadData();
   }
 
   function startEdit(match) {
     setEditingId(match.id);
-    setPlayerA(match.player_a_id);
-    setPlayerB(match.player_b_id);
-    setGamesA(String(match.games_a));
-    setGamesB(String(match.games_b));
+    setEditForm({
+      playerA: match.player_a_id,
+      playerB: match.player_b_id,
+      gamesA: String(match.games_a),
+      gamesB: String(match.games_b),
+    });
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    setError('');
+    if (!supabase || !isAdmin || !editingId) return;
+
+    const msg = validateMatchInput(
+      editForm.playerA,
+      editForm.playerB,
+      editForm.gamesA,
+      editForm.gamesB
+    );
+    if (msg) {
+      setError(msg);
+      return;
+    }
+
+    setSaving(true);
+    const { error: updErr } = await supabase
+      .from('matches')
+      .update({
+        player_a_id: editForm.playerA,
+        player_b_id: editForm.playerB,
+        games_a: Number(editForm.gamesA),
+        games_b: Number(editForm.gamesB),
+      })
+      .eq('id', editingId);
+    setSaving(false);
+
+    if (updErr) {
+      setError(updErr.message);
+      return;
+    }
+
+    setEditingId(null);
+    await loadData();
   }
 
   async function handleDelete(id) {
@@ -225,6 +315,8 @@ export default function App() {
     if (editingId === id) setEditingId(null);
     await loadData();
   }
+
+  const enabledCount = slots.filter((s) => s.enabled).length;
 
   return (
     <div className="app">
@@ -325,54 +417,58 @@ export default function App() {
       </section>
 
       {isAdmin ? (
-        <section className="card">
-          <h2 className="card-title">
-            {editingId ? 'Редагувати матч' : 'Додати результат матчу'}
-          </h2>
-          <form onSubmit={handleSubmitMatch} className="form-grid">
-            <label>
-              Гравець 1
-              <select value={playerA} onChange={(e) => setPlayerA(e.target.value)}>
-                {players.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Гравець 2
-              <select value={playerB} onChange={(e) => setPlayerB(e.target.value)}>
-                {players.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Гейми Гравця 1
-              <input
-                type="number"
-                min="0"
-                value={gamesA}
-                onChange={(e) => setGamesA(e.target.value)}
-              />
-            </label>
-            <label>
-              Гейми Гравця 2
-              <input
-                type="number"
-                min="0"
-                value={gamesB}
-                onChange={(e) => setGamesB(e.target.value)}
-              />
-            </label>
-            <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
-              <button type="submit">
-                {editingId ? 'Зберегти зміни' : 'Додати матч'}
-              </button>
-              {editingId ? (
+        editingId ? (
+          <section className="card">
+            <h2 className="card-title">Редагувати матч</h2>
+            <form onSubmit={handleSaveEdit} className="form-grid">
+              <label>
+                Гравець 1
+                <select
+                  value={editForm.playerA}
+                  onChange={(e) => setEditForm((f) => ({ ...f, playerA: e.target.value }))}
+                >
+                  {players.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Гравець 2
+                <select
+                  value={editForm.playerB}
+                  onChange={(e) => setEditForm((f) => ({ ...f, playerB: e.target.value }))}
+                >
+                  {players.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Гейми Гравця 1
+                <input
+                  type="number"
+                  min="0"
+                  value={editForm.gamesA}
+                  onChange={(e) => setEditForm((f) => ({ ...f, gamesA: e.target.value }))}
+                />
+              </label>
+              <label>
+                Гейми Гравця 2
+                <input
+                  type="number"
+                  min="0"
+                  value={editForm.gamesB}
+                  onChange={(e) => setEditForm((f) => ({ ...f, gamesB: e.target.value }))}
+                />
+              </label>
+              <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
+                <button type="submit" disabled={saving}>
+                  {saving ? 'Збереження...' : 'Зберегти зміни'}
+                </button>
                 <button
                   type="button"
                   className="secondary"
@@ -380,10 +476,104 @@ export default function App() {
                 >
                   Скасувати
                 </button>
-              ) : null}
-            </div>
-          </form>
-        </section>
+              </div>
+            </form>
+          </section>
+        ) : (
+          <section className="card">
+            <h2 className="card-title">Додати результати матчів (до 3 одразу)</h2>
+            <form onSubmit={handleCreateBatch}>
+              <div className="batch-list">
+                {slots.map((slot, idx) => (
+                  <div
+                    key={idx}
+                    className={`batch-slot ${slot.enabled ? '' : 'disabled'}`}
+                  >
+                    <div className="batch-slot-head">
+                      <label className="batch-toggle">
+                        <input
+                          type="checkbox"
+                          checked={slot.enabled}
+                          onChange={(e) => updateSlot(idx, { enabled: e.target.checked })}
+                        />
+                        <span>Матч {idx + 1}</span>
+                      </label>
+                    </div>
+
+                    <div className="match-row-grid">
+                      <label>
+                        Гравець 1
+                        <select
+                          disabled={!slot.enabled}
+                          value={slot.playerA}
+                          onChange={(e) => updateSlot(idx, { playerA: e.target.value })}
+                        >
+                          {players.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Гравець 2
+                        <select
+                          disabled={!slot.enabled}
+                          value={slot.playerB}
+                          onChange={(e) => updateSlot(idx, { playerB: e.target.value })}
+                        >
+                          {players.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Гейми 1
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={!slot.enabled}
+                          value={slot.gamesA}
+                          onChange={(e) => updateSlot(idx, { gamesA: e.target.value })}
+                        />
+                      </label>
+
+                      <label>
+                        Гейми 2
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={!slot.enabled}
+                          value={slot.gamesB}
+                          onChange={(e) => updateSlot(idx, { gamesB: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="row-actions">
+                <button type="submit" disabled={saving || enabledCount === 0}>
+                  {saving
+                    ? 'Додавання...'
+                    : `Додати матчі (${enabledCount})`}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setSlots(createEmptySlots(players))}
+                >
+                  Скинути форму
+                </button>
+              </div>
+            </form>
+          </section>
+        )
       ) : (
         <section className="card">
           <h2 className="card-title">Вхід для адміністратора</h2>
