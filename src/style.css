@@ -84,7 +84,7 @@ body {
 table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 540px;
+  min-width: 560px;
 }
 
 th, td {
@@ -111,6 +111,10 @@ tr:last-child td {
   color: var(--accent);
 }
 
+.place {
+  font-weight: 700;
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -131,34 +135,12 @@ tr:last-child td {
   padding: 12px;
 }
 
-.batch-slot.disabled {
-  opacity: 0.55;
-}
-
 .batch-slot-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 10px;
   gap: 8px;
-}
-
-.batch-toggle {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 8px !important;
-  color: var(--text) !important;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.batch-toggle input[type="checkbox"] {
-  min-height: 18px;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
 }
 
 .match-row-grid {
@@ -223,6 +205,7 @@ button.danger {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
 .match-item {
@@ -236,6 +219,15 @@ button.danger {
 
 .match-item:last-child {
   border-bottom: none;
+}
+
+.winner-name {
+  color: var(--accent-2);
+  font-weight: 700;
+  background: rgba(163, 230, 53, 0.14);
+  border: 1px solid rgba(163, 230, 53, 0.35);
+  padding: 2px 7px;
+  border-radius: 7px;
 }
 
 .match-score {
