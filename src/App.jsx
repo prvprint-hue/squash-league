@@ -9,14 +9,24 @@ const supabase =
     ? createClient(supabaseUrl, supabaseAnonKey)
     : null;
 
-function createEmptySlots(playersList = []) {
+const MAX_GAMES = 5;
+const DEFAULT_GAMES_COUNT = 2;
+
+function createGameRow(playersList = []) {
   const firstId = playersList[0]?.id || '';
   const secondId = playersList[1]?.id || playersList[0]?.id || '';
-  return [
-    { enabled: true, playerA: firstId, playerB: secondId, gamesA: '3', gamesB: '1' },
-    { enabled: true, playerA: firstId, playerB: secondId, gamesA: '3', gamesB: '1' },
-    { enabled: true, playerA: firstId, playerB: secondId, gamesA: '3', gamesB: '1' },
-  ];
+  return {
+    playerA: firstId,
+    playerB: secondId,
+    gamesA: '3',
+    gamesB: '1',
+  };
+}
+
+function createInitialGames(playersList = []) {
+  return Array.from({ length: DEFAULT_GAMES_COUNT }, () =>
+    createGameRow(playersList)
+  );
 }
 
 function computeStandings(players, matches) {
@@ -78,7 +88,7 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const [slots, setSlots] = useState(() => createEmptySlots());
+  const [gameRows, setGameRows] = useState(() => createInitialGames());
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({
     playerA: '',
@@ -118,11 +128,11 @@ export default function App() {
       setPlayers(list);
       setMatches(matchesData || []);
       if (list.length >= 2) {
-        setSlots((prev) =>
-          prev.map((slot) => ({
-            ...slot,
-            playerA: slot.playerA || list[0].id,
-            playerB: slot.playerB || list[1].id,
+        setGameRows((prev) =>
+          prev.map((row) => ({
+            ...row,
+            playerA: row.playerA || list[0].id,
+            playerB: row.playerB || list[1].id,
           }))
         );
       }
@@ -188,13 +198,28 @@ export default function App() {
     setEditingId(null);
   }
 
-  function updateSlot(index, patch) {
-    setSlots((prev) =>
+  function updateGameRow(index, patch) {
+    setGameRows((prev) =>
       prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
     );
   }
 
-  function validateMatchInput(pA, pB, gAStr, gBStr, labelPrefix = '') {
+  function addGameRow() {
+    setError('');
+    setGameRows((prev) =>
+      prev.length >= MAX_GAMES ? prev : [...prev, createGameRow(players)]
+    );
+  }
+
+  function removeGameRow(index) {
+    setError('');
+    setGameRows((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev.filter((_, idx) => idx !== index);
+    });
+  }
+
+  function validateScoreInput(pA, pB, gAStr, gBStr, labelPrefix = '') {
     const gA = Number(gAStr);
     const gB = Number(gBStr);
 
@@ -202,33 +227,30 @@ export default function App() {
       return `${labelPrefix}Оберіть двох різних гравців.`;
     }
     if (!Number.isInteger(gA) || !Number.isInteger(gB) || gA < 0 || gB < 0 || gA === gB) {
-      return `${labelPrefix}Введіть коректний рахунок геймів без нічиєї (наприклад, 3 і 1).`;
+      return `${labelPrefix}Введіть коректний рахунок без нічиєї (наприклад, 3 і 1).`;
     }
     return null;
   }
 
-  async function handleCreateBatch(e) {
+  async function handleCreateGames(e) {
     e.preventDefault();
     setError('');
     if (!supabase || !isAdmin) return;
 
-    const activeSlots = slots
-      .map((slot, index) => ({ ...slot, index }))
-      .filter((slot) => slot.enabled);
-
-    if (activeSlots.length === 0) {
-      setError('Увімкніть хоча б один матч для додавання.');
+    if (gameRows.length === 0) {
+      setError('Додайте хоча б один гейм.');
       return;
     }
 
     const payloads = [];
-    for (const slot of activeSlots) {
-      const prefix = activeSlots.length > 1 ? `Матч ${slot.index + 1}: ` : '';
-      const msg = validateMatchInput(
-        slot.playerA,
-        slot.playerB,
-        slot.gamesA,
-        slot.gamesB,
+    for (let i = 0; i < gameRows.length; i += 1) {
+      const row = gameRows[i];
+      const prefix = gameRows.length > 1 ? `Гейм ${i + 1}: ` : '';
+      const msg = validateScoreInput(
+        row.playerA,
+        row.playerB,
+        row.gamesA,
+        row.gamesB,
         prefix
       );
       if (msg) {
@@ -236,10 +258,10 @@ export default function App() {
         return;
       }
       payloads.push({
-        player_a_id: slot.playerA,
-        player_b_id: slot.playerB,
-        games_a: Number(slot.gamesA),
-        games_b: Number(slot.gamesB),
+        player_a_id: row.playerA,
+        player_b_id: row.playerB,
+        games_a: Number(row.gamesA),
+        games_b: Number(row.gamesB),
       });
     }
 
@@ -252,7 +274,7 @@ export default function App() {
       return;
     }
 
-    setSlots(createEmptySlots(players));
+    setGameRows(createInitialGames(players));
     await loadData();
   }
 
@@ -272,7 +294,7 @@ export default function App() {
     setError('');
     if (!supabase || !isAdmin || !editingId) return;
 
-    const msg = validateMatchInput(
+    const msg = validateScoreInput(
       editForm.playerA,
       editForm.playerB,
       editForm.gamesA,
@@ -315,8 +337,6 @@ export default function App() {
     if (editingId === id) setEditingId(null);
     await loadData();
   }
-
-  const enabledCount = slots.filter((s) => s.enabled).length;
 
   return (
     <div className="app">
@@ -419,7 +439,7 @@ export default function App() {
       {isAdmin ? (
         editingId ? (
           <section className="card">
-            <h2 className="card-title">Редагувати матч</h2>
+            <h2 className="card-title">Редагувати гейм</h2>
             <form onSubmit={handleSaveEdit} className="form-grid">
               <label>
                 Гравець 1
@@ -448,7 +468,7 @@ export default function App() {
                 </select>
               </label>
               <label>
-                Гейми Гравця 1
+                Рахунок (Гравець 1)
                 <input
                   type="number"
                   min="0"
@@ -457,7 +477,7 @@ export default function App() {
                 />
               </label>
               <label>
-                Гейми Гравця 2
+                Рахунок (Гравець 2)
                 <input
                   type="number"
                   min="0"
@@ -481,32 +501,32 @@ export default function App() {
           </section>
         ) : (
           <section className="card">
-            <h2 className="card-title">Додати результати матчів (до 3 одразу)</h2>
-            <form onSubmit={handleCreateBatch}>
+            <h2 className="card-title">
+              Додати гейми (за замовчуванням 2, до {MAX_GAMES})
+            </h2>
+            <form onSubmit={handleCreateGames}>
               <div className="batch-list">
-                {slots.map((slot, idx) => (
-                  <div
-                    key={idx}
-                    className={`batch-slot ${slot.enabled ? '' : 'disabled'}`}
-                  >
+                {gameRows.map((row, idx) => (
+                  <div key={idx} className="batch-slot">
                     <div className="batch-slot-head">
-                      <label className="batch-toggle">
-                        <input
-                          type="checkbox"
-                          checked={slot.enabled}
-                          onChange={(e) => updateSlot(idx, { enabled: e.target.checked })}
-                        />
-                        <span>Матч {idx + 1}</span>
-                      </label>
+                      <strong>Гейм {idx + 1}</strong>
+                      {gameRows.length > 1 ? (
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => removeGameRow(idx)}
+                        >
+                          Відмінити гейм
+                        </button>
+                      ) : null}
                     </div>
 
                     <div className="match-row-grid">
                       <label>
                         Гравець 1
                         <select
-                          disabled={!slot.enabled}
-                          value={slot.playerA}
-                          onChange={(e) => updateSlot(idx, { playerA: e.target.value })}
+                          value={row.playerA}
+                          onChange={(e) => updateGameRow(idx, { playerA: e.target.value })}
                         >
                           {players.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -519,9 +539,8 @@ export default function App() {
                       <label>
                         Гравець 2
                         <select
-                          disabled={!slot.enabled}
-                          value={slot.playerB}
-                          onChange={(e) => updateSlot(idx, { playerB: e.target.value })}
+                          value={row.playerB}
+                          onChange={(e) => updateGameRow(idx, { playerB: e.target.value })}
                         >
                           {players.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -532,24 +551,22 @@ export default function App() {
                       </label>
 
                       <label>
-                        Гейми 1
+                        Рахунок (Гравець 1)
                         <input
                           type="number"
                           min="0"
-                          disabled={!slot.enabled}
-                          value={slot.gamesA}
-                          onChange={(e) => updateSlot(idx, { gamesA: e.target.value })}
+                          value={row.gamesA}
+                          onChange={(e) => updateGameRow(idx, { gamesA: e.target.value })}
                         />
                       </label>
 
                       <label>
-                        Гейми 2
+                        Рахунок (Гравець 2)
                         <input
                           type="number"
                           min="0"
-                          disabled={!slot.enabled}
-                          value={slot.gamesB}
-                          onChange={(e) => updateSlot(idx, { gamesB: e.target.value })}
+                          value={row.gamesB}
+                          onChange={(e) => updateGameRow(idx, { gamesB: e.target.value })}
                         />
                       </label>
                     </div>
@@ -558,17 +575,26 @@ export default function App() {
               </div>
 
               <div className="row-actions">
-                <button type="submit" disabled={saving || enabledCount === 0}>
+                <button type="submit" disabled={saving || gameRows.length === 0}>
                   {saving
-                    ? 'Додавання...'
-                    : `Додати матчі (${enabledCount})`}
+                    ? 'Збереження...'
+                    : `Зберегти гейми (${gameRows.length})`}
                 </button>
+                {gameRows.length < MAX_GAMES ? (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={addGameRow}
+                  >
+                    + Додати гейм ({gameRows.length}/{MAX_GAMES})
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => setSlots(createEmptySlots(players))}
+                  onClick={() => setGameRows(createInitialGames(players))}
                 >
-                  Скинути форму
+                  Скинути до 2
                 </button>
               </div>
             </form>
