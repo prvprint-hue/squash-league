@@ -12,12 +12,30 @@ const supabase =
 const MAX_GAMES = 5;
 const DEFAULT_GAMES_COUNT = 2;
 
+function pickDistinctPair(playersList = [], preferredA = '', preferredB = '') {
+  if (playersList.length === 0) {
+    return { playerA: '', playerB: '' };
+  }
+  if (playersList.length === 1) {
+    return { playerA: playersList[0].id, playerB: playersList[0].id };
+  }
+
+  const ids = playersList.map((p) => p.id);
+  const a = ids.includes(preferredA) ? preferredA : ids[0];
+  let b = ids.includes(preferredB) ? preferredB : ids[1];
+
+  if (a === b) {
+    b = ids.find((id) => id !== a) || a;
+  }
+
+  return { playerA: a, playerB: b };
+}
+
 function createGameRow(playersList = []) {
-  const firstId = playersList[0]?.id || '';
-  const secondId = playersList[1]?.id || playersList[0]?.id || '';
+  const { playerA, playerB } = pickDistinctPair(playersList);
   return {
-    playerA: firstId,
-    playerB: secondId,
+    playerA,
+    playerB,
     gamesA: '3',
     gamesB: '1',
   };
@@ -129,11 +147,10 @@ export default function App() {
       setMatches(matchesData || []);
       if (list.length >= 2) {
         setGameRows((prev) =>
-          prev.map((row) => ({
-            ...row,
-            playerA: row.playerA || list[0].id,
-            playerB: row.playerB || list[1].id,
-          }))
+          prev.map((row) => {
+            const pair = pickDistinctPair(list, row.playerA, row.playerB);
+            return { ...row, ...pair };
+          })
         );
       }
     }
@@ -200,8 +217,43 @@ export default function App() {
 
   function updateGameRow(index, patch) {
     setGameRows((prev) =>
-      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
+      prev.map((item, idx) => {
+        if (idx !== index) return item;
+        const nextA = patch.playerA !== undefined ? patch.playerA : item.playerA;
+        const nextB = patch.playerB !== undefined ? patch.playerB : item.playerB;
+
+        if (nextA && nextB && nextA === nextB && players.length > 1) {
+          if (patch.playerA !== undefined) {
+            const altB = players.find((p) => p.id !== nextA)?.id || nextB;
+            return { ...item, ...patch, playerA: nextA, playerB: altB };
+          }
+          if (patch.playerB !== undefined) {
+            const altA = players.find((p) => p.id !== nextB)?.id || nextA;
+            return { ...item, ...patch, playerA: altA, playerB: nextB };
+          }
+        }
+
+        return { ...item, ...patch };
+      })
     );
+  }
+
+  function updateEditPlayer(field, value) {
+    setEditForm((prev) => {
+      const nextA = field === 'playerA' ? value : prev.playerA;
+      const nextB = field === 'playerB' ? value : prev.playerB;
+
+      if (nextA && nextB && nextA === nextB && players.length > 1) {
+        if (field === 'playerA') {
+          const altB = players.find((p) => p.id !== nextA)?.id || nextB;
+          return { ...prev, playerA: nextA, playerB: altB };
+        }
+        const altA = players.find((p) => p.id !== nextB)?.id || nextA;
+        return { ...prev, playerA: altA, playerB: nextB };
+      }
+
+      return { ...prev, [field]: value };
+    });
   }
 
   function addGameRow() {
@@ -343,9 +395,7 @@ export default function App() {
       <header className="header">
         <div>
           <h1 className="title">Squash League</h1>
-          <p className="subtitle">
-            Перемога = 1 очко · Тайбрейк: різниця геймів → виграні гейми
-          </p>
+          <p className="subtitle">Перемога = 1 очко, поразка = 0</p>
         </div>
         {session ? (
           <div className="row-actions">
@@ -370,27 +420,25 @@ export default function App() {
             <table>
               <thead>
                 <tr>
-                  <th>#</th>
                   <th>Гравець</th>
-                  <th>І</th>
-                  <th>В</th>
-                  <th>П</th>
-                  <th>Гейми</th>
-                  <th>+/-</th>
+                  <th>Ігри</th>
+                  <th>Перемога</th>
+                  <th>Поразка</th>
+                  <th>Рахунок</th>
                   <th>Очки</th>
+                  <th>Місце</th>
                 </tr>
               </thead>
               <tbody>
                 {standings.map((row, idx) => (
                   <tr key={row.id}>
-                    <td>{idx + 1}</td>
                     <td>{row.name}</td>
                     <td>{row.played}</td>
                     <td>{row.wins}</td>
                     <td>{row.losses}</td>
                     <td>{row.gamesWon}:{row.gamesLost}</td>
-                    <td>{row.gamesDiff > 0 ? `+${row.gamesDiff}` : row.gamesDiff}</td>
                     <td className="pts">{row.points}</td>
+                    <td className="place">{idx + 1}</td>
                   </tr>
                 ))}
               </tbody>
@@ -404,35 +452,42 @@ export default function App() {
         {matches.length === 0 ? (
           <p className="muted">Матчів ще немає.</p>
         ) : (
-          matches.map((m) => (
-            <div className="match-item" key={m.id}>
-              <div>
+          matches.map((m) => {
+            const nameA = playerMap.get(m.player_a_id) || 'Гравець A';
+            const nameB = playerMap.get(m.player_b_id) || 'Гравець B';
+            const aWins = m.games_a > m.games_b;
+            const bWins = m.games_b > m.games_a;
+
+            return (
+              <div className="match-item" key={m.id}>
                 <div>
-                  <strong>{playerMap.get(m.player_a_id) || 'Гравець A'}</strong>
-                  {' vs '}
-                  <strong>{playerMap.get(m.player_b_id) || 'Гравець B'}</strong>
+                  <div>
+                    <span className={aWins ? 'winner-name' : ''}>{nameA}</span>
+                    {' vs '}
+                    <span className={bWins ? 'winner-name' : ''}>{nameB}</span>
+                  </div>
+                  <div className="muted">
+                    {new Date(m.played_at).toLocaleString('uk-UA')}
+                  </div>
                 </div>
-                <div className="muted">
-                  {new Date(m.played_at).toLocaleString('uk-UA')}
+                <div className="row-actions">
+                  <span className="match-score">
+                    {m.games_a} : {m.games_b}
+                  </span>
+                  {isAdmin ? (
+                    <>
+                      <button className="secondary" onClick={() => startEdit(m)}>
+                        Ред.
+                      </button>
+                      <button className="danger" onClick={() => handleDelete(m.id)}>
+                        Вид.
+                      </button>
+                    </>
+                  ) : null}
                 </div>
               </div>
-              <div className="row-actions">
-                <span className="match-score">
-                  {m.games_a} : {m.games_b}
-                </span>
-                {isAdmin ? (
-                  <>
-                    <button className="secondary" onClick={() => startEdit(m)}>
-                      Ред.
-                    </button>
-                    <button className="danger" onClick={() => handleDelete(m.id)}>
-                      Вид.
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </section>
 
@@ -445,10 +500,10 @@ export default function App() {
                 Гравець 1
                 <select
                   value={editForm.playerA}
-                  onChange={(e) => setEditForm((f) => ({ ...f, playerA: e.target.value }))}
+                  onChange={(e) => updateEditPlayer('playerA', e.target.value)}
                 >
                   {players.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={p.id} value={p.id} disabled={p.id === editForm.playerB}>
                       {p.name}
                     </option>
                   ))}
@@ -458,10 +513,10 @@ export default function App() {
                 Гравець 2
                 <select
                   value={editForm.playerB}
-                  onChange={(e) => setEditForm((f) => ({ ...f, playerB: e.target.value }))}
+                  onChange={(e) => updateEditPlayer('playerB', e.target.value)}
                 >
                   {players.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={p.id} value={p.id} disabled={p.id === editForm.playerA}>
                       {p.name}
                     </option>
                   ))}
@@ -501,9 +556,7 @@ export default function App() {
           </section>
         ) : (
           <section className="card">
-            <h2 className="card-title">
-              Додати гейми (за замовчуванням 2, до {MAX_GAMES})
-            </h2>
+            <h2 className="card-title">Додати гейми</h2>
             <form onSubmit={handleCreateGames}>
               <div className="batch-list">
                 {gameRows.map((row, idx) => (
@@ -515,8 +568,9 @@ export default function App() {
                           type="button"
                           className="danger"
                           onClick={() => removeGameRow(idx)}
+                          aria-label="Відмінити гейм"
                         >
-                          Відмінити гейм
+                          -
                         </button>
                       ) : null}
                     </div>
@@ -529,7 +583,7 @@ export default function App() {
                           onChange={(e) => updateGameRow(idx, { playerA: e.target.value })}
                         >
                           {players.map((p) => (
-                            <option key={p.id} value={p.id}>
+                            <option key={p.id} value={p.id} disabled={p.id === row.playerB}>
                               {p.name}
                             </option>
                           ))}
@@ -543,7 +597,7 @@ export default function App() {
                           onChange={(e) => updateGameRow(idx, { playerB: e.target.value })}
                         >
                           {players.map((p) => (
-                            <option key={p.id} value={p.id}>
+                            <option key={p.id} value={p.id} disabled={p.id === row.playerA}>
                               {p.name}
                             </option>
                           ))}
@@ -576,9 +630,7 @@ export default function App() {
 
               <div className="row-actions">
                 <button type="submit" disabled={saving || gameRows.length === 0}>
-                  {saving
-                    ? 'Збереження...'
-                    : `Зберегти гейми (${gameRows.length})`}
+                  {saving ? 'Збереження...' : 'Зберегти'}
                 </button>
                 {gameRows.length < MAX_GAMES ? (
                   <button
@@ -586,16 +638,9 @@ export default function App() {
                     className="secondary"
                     onClick={addGameRow}
                   >
-                    + Додати гейм ({gameRows.length}/{MAX_GAMES})
+                    + Додати гейм
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => setGameRows(createInitialGames(players))}
-                >
-                  Скинути до 2
-                </button>
               </div>
             </form>
           </section>
