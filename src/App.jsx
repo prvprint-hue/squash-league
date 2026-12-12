@@ -33,6 +33,12 @@ function createInitialCourts() {
   return Array.from({ length: DEFAULT_COURTS_COUNT }, () => createCourtRow());
 }
 
+function hasAdminQueryParam() {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.has('admin');
+}
+
 function computeStandings(players, matches) {
   const map = new Map();
 
@@ -89,6 +95,7 @@ export default function App() {
   const [players, setPlayers] = useState([]);
   const [matches, setMatches] = useState([]);
   const [session, setSession] = useState(null);
+  const [showLoginModal, setShowLoginModal] = useState(() => hasAdminQueryParam());
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -97,6 +104,7 @@ export default function App() {
   const [editForm, setEditForm] = useState(() => createCourtRow());
 
   const [error, setError] = useState('');
+  const [loginError, setLoginError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -136,10 +144,12 @@ export default function App() {
 
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session || null);
+      if (data.session) setShowLoginModal(false);
     });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession || null);
+      if (nextSession) setShowLoginModal(false);
     });
 
     const channel = supabase
@@ -170,15 +180,31 @@ export default function App() {
     [players, matches]
   );
 
+  function closeLoginModal() {
+    setShowLoginModal(false);
+    setLoginError('');
+    if (typeof window !== 'undefined' && hasAdminQueryParam()) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('admin');
+      window.history.replaceState({}, '', url.pathname + url.search);
+    }
+  }
+
   async function handleLogin(e) {
     e.preventDefault();
-    setError('');
+    setLoginError('');
     if (!supabase) return;
-    const { error: loginErr } = await supabase.auth.signInWithPassword({
+    const { error: authErr } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
-    if (loginErr) setError(loginErr.message);
+    if (authErr) {
+      setLoginError(authErr.message);
+      return;
+    }
+    setEmail('');
+    setPassword('');
+    closeLoginModal();
   }
 
   async function handleLogout() {
@@ -387,6 +413,7 @@ export default function App() {
           <h1 className="title">Squash League</h1>
           <p className="subtitle">Перемога = 1 очко, поразка = 0</p>
         </div>
+
         {session ? (
           <div className="row-actions">
             <span className="muted">
@@ -396,7 +423,17 @@ export default function App() {
               Вийти
             </button>
           </div>
-        ) : null}
+        ) : (
+          <button
+            type="button"
+            className="ghost-admin"
+            onClick={() => setShowLoginModal(true)}
+            aria-label="Вхід для адміністратора"
+            title="Адмін"
+          >
+            🔒
+          </button>
+        )}
       </header>
 
       {error ? <div className="error">{error}</div> : null}
@@ -653,33 +690,48 @@ export default function App() {
         </section>
       )}
 
-      {!session ? (
-        <section className="card">
-          <h2 className="card-title">Вхід для адміністратора</h2>
-          <form onSubmit={handleLogin} className="form-grid">
-            <label>
-              Email
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </label>
-            <label>
-              Пароль
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <button type="submit">Увійти</button>
+      {showLoginModal && !session ? (
+        <div className="modal-backdrop" onClick={closeLoginModal}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="batch-slot-head">
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Вхід для адміністратора
+              </h2>
+              <button
+                type="button"
+                className="secondary"
+                style={{ minHeight: 32, padding: '4px 10px' }}
+                onClick={closeLoginModal}
+              >
+                ✕
+              </button>
             </div>
-          </form>
-        </section>
+
+            {loginError ? <div className="error">{loginError}</div> : null}
+
+            <form onSubmit={handleLogin} className="batch-list" style={{ marginBottom: 0 }}>
+              <label>
+                Email
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+              <label>
+                Пароль
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              <button type="submit">Увійти</button>
+            </form>
+          </div>
+        </div>
       ) : null}
     </div>
   );
