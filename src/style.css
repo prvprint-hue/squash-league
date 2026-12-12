@@ -193,21 +193,6 @@ button.secondary {
   border: 1px solid var(--border);
 }
 
-button.ghost-admin {
-  background: transparent;
-  color: var(--muted);
-  border: 1px solid transparent;
-  padding: 6px 9px;
-  min-height: 34px;
-  font-size: 0.85rem;
-  opacity: 0.45;
-}
-
-button.ghost-admin:hover {
-  opacity: 0.95;
-  border-color: var(--border);
-}
-
 button.danger {
   background: transparent;
   color: var(--danger);
@@ -264,27 +249,4 @@ button.danger {
   border-radius: 10px;
   margin-bottom: 12px;
   font-size: 0.9rem;
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(3, 8, 15, 0.78);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  z-index: 50;
-}
-
-.modal-card {
-  width: 100%;
-  max-width: 400px;
-  background: #101a26;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 18px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
 }
