@@ -12,6 +12,11 @@ const supabase =
 const MAX_COURTS = 5;
 const DEFAULT_COURTS_COUNT = 2;
 
+function getDefaultMonthStartIso() {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+}
+
 function normalizeScoreInput(rawValue) {
   if (rawValue === '') return '';
   const digitsOnly = String(rawValue).replace(/[^\d]/g, '');
@@ -91,9 +96,47 @@ function computeStandings(players, matches) {
   });
 }
 
+function StandingsTable({ standings }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Гравець</th>
+            <th>Очки</th>
+            <th>Ігри</th>
+            <th>Перемога</th>
+            <th>Поразка</th>
+            <th>Рахунок</th>
+            <th>Місце</th>
+          </tr>
+        </thead>
+        <tbody>
+          {standings.map((row, idx) => (
+            <tr key={row.id}>
+              <td>{row.name}</td>
+              <td className="pts">{row.points}</td>
+              <td>{row.played}</td>
+              <td>{row.wins}</td>
+              <td>{row.losses}</td>
+              <td>{row.gamesWon}:{row.gamesLost}</td>
+              <td className="place">{idx + 1}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function App() {
   const [players, setPlayers] = useState([]);
   const [matches, setMatches] = useState([]);
+  const [settings, setSettings] = useState(() => ({
+    tournament_reset_at: '1970-01-01T00:00:00Z',
+    monthly_reset_at: getDefaultMonthStartIso(),
+  }));
+
   const [session, setSession] = useState(null);
   const [showLoginModal, setShowLoginModal] = useState(() => hasAdminQueryParam());
   const [email, setEmail] = useState('');
@@ -107,6 +150,7 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const isAdmin =
     !!session?.user?.app_metadata?.role &&
@@ -119,20 +163,36 @@ export default function App() {
       return;
     }
 
-    const [{ data: playersData, error: pErr }, { data: matchesData, error: mErr }] =
-      await Promise.all([
-        supabase.from('players').select('id, name').order('name'),
-        supabase
-          .from('matches')
-          .select('id, player_a_id, player_b_id, games_a, games_b, played_at')
-          .order('played_at', { ascending: false }),
-      ]);
+    const [
+      { data: playersData, error: pErr },
+      { data: matchesData, error: mErr },
+      { data: settingsData, error: sErr },
+    ] = await Promise.all([
+      supabase.from('players').select('id, name').order('name'),
+      supabase
+        .from('matches')
+        .select('id, player_a_id, player_b_id, games_a, games_b, played_at')
+        .order('played_at', { ascending: false }),
+      supabase
+        .from('league_settings')
+        .select('tournament_reset_at, monthly_reset_at')
+        .eq('id', 1)
+        .maybeSingle(),
+    ]);
 
     if (pErr || mErr) {
       setError(pErr?.message || mErr?.message || 'Помилка завантаження даних');
     } else {
       setPlayers(playersData || []);
       setMatches(matchesData || []);
+      if (!sErr && settingsData) {
+        setSettings({
+          tournament_reset_at:
+            settingsData.tournament_reset_at || '1970-01-01T00:00:00Z',
+          monthly_reset_at:
+            settingsData.monthly_reset_at || getDefaultMonthStartIso(),
+        });
+      }
     }
     setLoading(false);
   }
@@ -147,16 +207,25 @@ export default function App() {
       if (data.session) setShowLoginModal(false);
     });
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession || null);
-      if (nextSession) setShowLoginModal(false);
-    });
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      (_event, nextSession) => {
+        setSession(nextSession || null);
+        if (nextSession) setShowLoginModal(false);
+      }
+    );
 
     const channel = supabase
-      .channel('matches-realtime')
+      .channel('league-realtime')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'matches' },
+        () => {
+          loadData();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'league_settings' },
         () => {
           loadData();
         }
@@ -175,9 +244,24 @@ export default function App() {
     return m;
   }, [players]);
 
-  const standings = useMemo(
-    () => computeStandings(players, matches),
-    [players, matches]
+  const tournamentMatches = useMemo(() => {
+    const cutoff = new Date(settings.tournament_reset_at).getTime();
+    return matches.filter((m) => new Date(m.played_at).getTime() >= cutoff);
+  }, [matches, settings.tournament_reset_at]);
+
+  const monthlyMatches = useMemo(() => {
+    const cutoff = new Date(settings.monthly_reset_at).getTime();
+    return matches.filter((m) => new Date(m.played_at).getTime() >= cutoff);
+  }, [matches, settings.monthly_reset_at]);
+
+  const tournamentStandings = useMemo(
+    () => computeStandings(players, tournamentMatches),
+    [players, tournamentMatches]
+  );
+
+  const monthlyStandings = useMemo(
+    () => computeStandings(players, monthlyMatches),
+    [players, monthlyMatches]
   );
 
   function closeLoginModal() {
@@ -211,6 +295,54 @@ export default function App() {
     if (!supabase) return;
     await supabase.auth.signOut();
     setEditingId(null);
+  }
+
+  async function handleResetTournament() {
+    if (!supabase || !isAdmin) return;
+    const confirmed = window.confirm(
+      'Скинути таблицю поточного турніру? Місячна таблиця та історія матчів залишаться без змін.'
+    );
+    if (!confirmed) return;
+
+    setError('');
+    setResetting(true);
+    const nowIso = new Date().toISOString();
+    const { error: updErr } = await supabase
+      .from('league_settings')
+      .update({ tournament_reset_at: nowIso })
+      .eq('id', 1);
+    setResetting(false);
+
+    if (updErr) {
+      setError(updErr.message);
+      return;
+    }
+
+    await loadData();
+  }
+
+  async function handleResetMonthly() {
+    if (!supabase || !isAdmin) return;
+    const confirmed = window.confirm(
+      'Скинути таблицю за 1 місяць? Усі очки в місячній таблиці обнуляться.'
+    );
+    if (!confirmed) return;
+
+    setError('');
+    setResetting(true);
+    const nowIso = new Date().toISOString();
+    const { error: updErr } = await supabase
+      .from('league_settings')
+      .update({ monthly_reset_at: nowIso })
+      .eq('id', 1);
+    setResetting(false);
+
+    if (updErr) {
+      setError(updErr.message);
+      return;
+    }
+
+    await loadData();
   }
 
   function updateCourtRow(index, patch) {
@@ -293,7 +425,13 @@ export default function App() {
     const gA = Number(gAStr);
     const gB = Number(gBStr);
 
-    if (!Number.isInteger(gA) || !Number.isInteger(gB) || gA < 0 || gB < 0 || gA === gB) {
+    if (
+      !Number.isInteger(gA) ||
+      !Number.isInteger(gB) ||
+      gA < 0 ||
+      gB < 0 ||
+      gA === gB
+    ) {
       return `${labelPrefix}Введіть коректний рахунок без нічиєї (наприклад, 3 і 1).`;
     }
     return null;
@@ -406,6 +544,12 @@ export default function App() {
     await loadData();
   }
 
+  const monthlyResetLabel = useMemo(() => {
+    const d = new Date(settings.monthly_reset_at);
+    if (Number.isNaN(d.getTime())) return '';
+    return `з ${d.toLocaleDateString('uk-UA')}`;
+  }, [settings.monthly_reset_at]);
+
   return (
     <div className="app">
       <header className="header">
@@ -439,38 +583,56 @@ export default function App() {
       {error ? <div className="error">{error}</div> : null}
 
       <section className="card">
-        <h2 className="card-title">Турнірна таблиця</h2>
+        <div className="batch-slot-head">
+          <h2 className="card-title" style={{ margin: 0 }}>
+            Турнірна таблиця (поточний турнір)
+          </h2>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="secondary"
+              style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
+              disabled={resetting}
+              onClick={handleResetTournament}
+            >
+              Скинути турнір
+            </button>
+          ) : null}
+        </div>
         {loading ? (
           <p className="muted">Завантаження...</p>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Гравець</th>
-                  <th>Очки</th>
-                  <th>Ігри</th>
-                  <th>Перемога</th>
-                  <th>Поразка</th>
-                  <th>Рахунок</th>
-                  <th>Місце</th>
-                </tr>
-              </thead>
-              <tbody>
-                {standings.map((row, idx) => (
-                  <tr key={row.id}>
-                    <td>{row.name}</td>
-                    <td className="pts">{row.points}</td>
-                    <td>{row.played}</td>
-                    <td>{row.wins}</td>
-                    <td>{row.losses}</td>
-                    <td>{row.gamesWon}:{row.gamesLost}</td>
-                    <td className="place">{idx + 1}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <StandingsTable standings={tournamentStandings} />
+        )}
+      </section>
+
+      <section className="card">
+        <div className="batch-slot-head">
+          <div>
+            <h2 className="card-title" style={{ margin: 0 }}>
+              Таблиця за 1 місяць
+            </h2>
+            {monthlyResetLabel ? (
+              <div className="muted" style={{ marginTop: 2 }}>
+                Період: {monthlyResetLabel}
+              </div>
+            ) : null}
           </div>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="danger"
+              disabled={resetting}
+              onClick={handleResetMonthly}
+            >
+              Скинути місяць
+            </button>
+          ) : null}
+        </div>
+        {loading ? (
+          <p className="muted">Завантаження...</p>
+        ) : (
+          <StandingsTable standings={monthlyStandings} />
         )}
       </section>
 
@@ -620,11 +782,17 @@ export default function App() {
                       Гравець 1
                       <select
                         value={row.playerA}
-                        onChange={(e) => updateCourtRow(idx, { playerA: e.target.value })}
+                        onChange={(e) =>
+                          updateCourtRow(idx, { playerA: e.target.value })
+                        }
                       >
                         <option value="">Оберіть гравця</option>
                         {players.map((p) => (
-                          <option key={p.id} value={p.id} disabled={p.id === row.playerB}>
+                          <option
+                            key={p.id}
+                            value={p.id}
+                            disabled={p.id === row.playerB}
+                          >
                             {p.name}
                           </option>
                         ))}
@@ -635,11 +803,17 @@ export default function App() {
                       Гравець 2
                       <select
                         value={row.playerB}
-                        onChange={(e) => updateCourtRow(idx, { playerB: e.target.value })}
+                        onChange={(e) =>
+                          updateCourtRow(idx, { playerB: e.target.value })
+                        }
                       >
                         <option value="">Оберіть гравця</option>
                         {players.map((p) => (
-                          <option key={p.id} value={p.id} disabled={p.id === row.playerA}>
+                          <option
+                            key={p.id}
+                            value={p.id}
+                            disabled={p.id === row.playerA}
+                          >
                             {p.name}
                           </option>
                         ))}
@@ -653,7 +827,9 @@ export default function App() {
                         min="0"
                         placeholder="0"
                         value={row.gamesA}
-                        onChange={(e) => updateCourtRow(idx, { gamesA: e.target.value })}
+                        onChange={(e) =>
+                          updateCourtRow(idx, { gamesA: e.target.value })
+                        }
                       />
                     </label>
 
@@ -664,7 +840,9 @@ export default function App() {
                         min="0"
                         placeholder="0"
                         value={row.gamesB}
-                        onChange={(e) => updateCourtRow(idx, { gamesB: e.target.value })}
+                        onChange={(e) =>
+                          updateCourtRow(idx, { gamesB: e.target.value })
+                        }
                       />
                     </label>
                   </div>
@@ -709,7 +887,11 @@ export default function App() {
 
             {loginError ? <div className="error">{loginError}</div> : null}
 
-            <form onSubmit={handleLogin} className="batch-list" style={{ marginBottom: 0 }}>
+            <form
+              onSubmit={handleLogin}
+              className="batch-list"
+              style={{ marginBottom: 0 }}
+            >
               <label>
                 Email
                 <input
