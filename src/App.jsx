@@ -12,39 +12,17 @@ const supabase =
 const MAX_COURTS = 5;
 const DEFAULT_COURTS_COUNT = 2;
 
-function pickDistinctPair(playersList = [], preferredA = '', preferredB = '') {
-  if (playersList.length === 0) {
-    return { playerA: '', playerB: '' };
-  }
-  if (playersList.length === 1) {
-    return { playerA: playersList[0].id, playerB: playersList[0].id };
-  }
-
-  const ids = playersList.map((p) => p.id);
-  const a = ids.includes(preferredA) ? preferredA : ids[0];
-  let b = ids.includes(preferredB) ? preferredB : ids[1];
-
-  if (a === b) {
-    b = ids.find((id) => id !== a) || a;
-  }
-
-  return { playerA: a, playerB: b };
-}
-
-function createCourtRow(playersList = []) {
-  const { playerA, playerB } = pickDistinctPair(playersList);
+function createCourtRow() {
   return {
-    playerA,
-    playerB,
-    gamesA: '3',
-    gamesB: '1',
+    playerA: '',
+    playerB: '',
+    gamesA: '0',
+    gamesB: '0',
   };
 }
 
-function createInitialCourts(playersList = []) {
-  return Array.from({ length: DEFAULT_COURTS_COUNT }, () =>
-    createCourtRow(playersList)
-  );
+function createInitialCourts() {
+  return Array.from({ length: DEFAULT_COURTS_COUNT }, () => createCourtRow());
 }
 
 function computeStandings(players, matches) {
@@ -111,8 +89,8 @@ export default function App() {
   const [editForm, setEditForm] = useState({
     playerA: '',
     playerB: '',
-    gamesA: '3',
-    gamesB: '1',
+    gamesA: '0',
+    gamesB: '0',
   });
 
   const [error, setError] = useState('');
@@ -142,17 +120,8 @@ export default function App() {
     if (pErr || mErr) {
       setError(pErr?.message || mErr?.message || 'Помилка завантаження даних');
     } else {
-      const list = playersData || [];
-      setPlayers(list);
+      setPlayers(playersData || []);
       setMatches(matchesData || []);
-      if (list.length >= 2) {
-        setCourtRows((prev) =>
-          prev.map((row) => {
-            const pair = pickDistinctPair(list, row.playerA, row.playerB);
-            return { ...row, ...pair };
-          })
-        );
-      }
     }
     setLoading(false);
   }
@@ -259,7 +228,7 @@ export default function App() {
   function addCourtRow() {
     setError('');
     setCourtRows((prev) =>
-      prev.length >= MAX_COURTS ? prev : [...prev, createCourtRow(players)]
+      prev.length >= MAX_COURTS ? prev : [...prev, createCourtRow()]
     );
   }
 
@@ -326,7 +295,7 @@ export default function App() {
       return;
     }
 
-    setCourtRows(createInitialCourts(players));
+    setCourtRows(createInitialCourts());
     await loadData();
   }
 
@@ -422,11 +391,11 @@ export default function App() {
               <thead>
                 <tr>
                   <th>Гравець</th>
+                  <th>Очки</th>
                   <th>Ігри</th>
                   <th>Перемога</th>
                   <th>Поразка</th>
                   <th>Рахунок</th>
-                  <th>Очки</th>
                   <th>Місце</th>
                 </tr>
               </thead>
@@ -434,11 +403,11 @@ export default function App() {
                 {standings.map((row, idx) => (
                   <tr key={row.id}>
                     <td>{row.name}</td>
+                    <td className="pts">{row.points}</td>
                     <td>{row.played}</td>
                     <td>{row.wins}</td>
                     <td>{row.losses}</td>
                     <td>{row.gamesWon}:{row.gamesLost}</td>
-                    <td className="pts">{row.points}</td>
                     <td className="place">{idx + 1}</td>
                   </tr>
                 ))}
@@ -502,6 +471,7 @@ export default function App() {
                 value={editForm.playerA}
                 onChange={(e) => updateEditPlayer('playerA', e.target.value)}
               >
+                <option value="">Оберіть гравця</option>
                 {players.map((p) => (
                   <option key={p.id} value={p.id} disabled={p.id === editForm.playerB}>
                     {p.name}
@@ -515,6 +485,7 @@ export default function App() {
                 value={editForm.playerB}
                 onChange={(e) => updateEditPlayer('playerB', e.target.value)}
               >
+                <option value="">Оберіть гравця</option>
                 {players.map((p) => (
                   <option key={p.id} value={p.id} disabled={p.id === editForm.playerA}>
                     {p.name}
@@ -582,6 +553,7 @@ export default function App() {
                         value={row.playerA}
                         onChange={(e) => updateCourtRow(idx, { playerA: e.target.value })}
                       >
+                        <option value="">Оберіть гравця</option>
                         {players.map((p) => (
                           <option key={p.id} value={p.id} disabled={p.id === row.playerB}>
                             {p.name}
@@ -596,6 +568,7 @@ export default function App() {
                         value={row.playerB}
                         onChange={(e) => updateCourtRow(idx, { playerB: e.target.value })}
                       >
+                        <option value="">Оберіть гравця</option>
                         {players.map((p) => (
                           <option key={p.id} value={p.id} disabled={p.id === row.playerA}>
                             {p.name}
