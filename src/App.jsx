@@ -9,8 +9,8 @@ const supabase =
     ? createClient(supabaseUrl, supabaseAnonKey)
     : null;
 
-const MAX_GAMES = 5;
-const DEFAULT_GAMES_COUNT = 2;
+const MAX_COURTS = 5;
+const DEFAULT_COURTS_COUNT = 2;
 
 function pickDistinctPair(playersList = [], preferredA = '', preferredB = '') {
   if (playersList.length === 0) {
@@ -31,7 +31,7 @@ function pickDistinctPair(playersList = [], preferredA = '', preferredB = '') {
   return { playerA: a, playerB: b };
 }
 
-function createGameRow(playersList = []) {
+function createCourtRow(playersList = []) {
   const { playerA, playerB } = pickDistinctPair(playersList);
   return {
     playerA,
@@ -41,9 +41,9 @@ function createGameRow(playersList = []) {
   };
 }
 
-function createInitialGames(playersList = []) {
-  return Array.from({ length: DEFAULT_GAMES_COUNT }, () =>
-    createGameRow(playersList)
+function createInitialCourts(playersList = []) {
+  return Array.from({ length: DEFAULT_COURTS_COUNT }, () =>
+    createCourtRow(playersList)
   );
 }
 
@@ -106,7 +106,7 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const [gameRows, setGameRows] = useState(() => createInitialGames());
+  const [courtRows, setCourtRows] = useState(() => createInitialCourts());
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({
     playerA: '',
@@ -146,7 +146,7 @@ export default function App() {
       setPlayers(list);
       setMatches(matchesData || []);
       if (list.length >= 2) {
-        setGameRows((prev) =>
+        setCourtRows((prev) =>
           prev.map((row) => {
             const pair = pickDistinctPair(list, row.playerA, row.playerB);
             return { ...row, ...pair };
@@ -215,8 +215,8 @@ export default function App() {
     setEditingId(null);
   }
 
-  function updateGameRow(index, patch) {
-    setGameRows((prev) =>
+  function updateCourtRow(index, patch) {
+    setCourtRows((prev) =>
       prev.map((item, idx) => {
         if (idx !== index) return item;
         const nextA = patch.playerA !== undefined ? patch.playerA : item.playerA;
@@ -256,16 +256,16 @@ export default function App() {
     });
   }
 
-  function addGameRow() {
+  function addCourtRow() {
     setError('');
-    setGameRows((prev) =>
-      prev.length >= MAX_GAMES ? prev : [...prev, createGameRow(players)]
+    setCourtRows((prev) =>
+      prev.length >= MAX_COURTS ? prev : [...prev, createCourtRow(players)]
     );
   }
 
-  function removeGameRow(index) {
+  function removeCourtRow(index) {
     setError('');
-    setGameRows((prev) => {
+    setCourtRows((prev) => {
       if (prev.length <= 1) return prev;
       return prev.filter((_, idx) => idx !== index);
     });
@@ -284,20 +284,20 @@ export default function App() {
     return null;
   }
 
-  async function handleCreateGames(e) {
+  async function handleCreateCourts(e) {
     e.preventDefault();
     setError('');
-    if (!supabase || !isAdmin) return;
+    if (!supabase) return;
 
-    if (gameRows.length === 0) {
-      setError('Додайте хоча б один гейм.');
+    if (courtRows.length === 0) {
+      setError('Додайте хоча б один корт.');
       return;
     }
 
     const payloads = [];
-    for (let i = 0; i < gameRows.length; i += 1) {
-      const row = gameRows[i];
-      const prefix = gameRows.length > 1 ? `Гейм ${i + 1}: ` : '';
+    for (let i = 0; i < courtRows.length; i += 1) {
+      const row = courtRows[i];
+      const prefix = courtRows.length > 1 ? `Корт ${i + 1}: ` : '';
       const msg = validateScoreInput(
         row.playerA,
         row.playerB,
@@ -326,11 +326,12 @@ export default function App() {
       return;
     }
 
-    setGameRows(createInitialGames(players));
+    setCourtRows(createInitialCourts(players));
     await loadData();
   }
 
   function startEdit(match) {
+    if (!isAdmin) return;
     setEditingId(match.id);
     setEditForm({
       playerA: match.player_a_id,
@@ -491,161 +492,161 @@ export default function App() {
         )}
       </section>
 
-      {isAdmin ? (
-        editingId ? (
-          <section className="card">
-            <h2 className="card-title">Редагувати гейм</h2>
-            <form onSubmit={handleSaveEdit} className="form-grid">
-              <label>
-                Гравець 1
-                <select
-                  value={editForm.playerA}
-                  onChange={(e) => updateEditPlayer('playerA', e.target.value)}
-                >
-                  {players.map((p) => (
-                    <option key={p.id} value={p.id} disabled={p.id === editForm.playerB}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Гравець 2
-                <select
-                  value={editForm.playerB}
-                  onChange={(e) => updateEditPlayer('playerB', e.target.value)}
-                >
-                  {players.map((p) => (
-                    <option key={p.id} value={p.id} disabled={p.id === editForm.playerA}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Рахунок (Гравець 1)
-                <input
-                  type="number"
-                  min="0"
-                  value={editForm.gamesA}
-                  onChange={(e) => setEditForm((f) => ({ ...f, gamesA: e.target.value }))}
-                />
-              </label>
-              <label>
-                Рахунок (Гравець 2)
-                <input
-                  type="number"
-                  min="0"
-                  value={editForm.gamesB}
-                  onChange={(e) => setEditForm((f) => ({ ...f, gamesB: e.target.value }))}
-                />
-              </label>
-              <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
-                <button type="submit" disabled={saving}>
-                  {saving ? 'Збереження...' : 'Зберегти зміни'}
-                </button>
+      {isAdmin && editingId ? (
+        <section className="card">
+          <h2 className="card-title">Редагувати корт</h2>
+          <form onSubmit={handleSaveEdit} className="form-grid">
+            <label>
+              Гравець 1
+              <select
+                value={editForm.playerA}
+                onChange={(e) => updateEditPlayer('playerA', e.target.value)}
+              >
+                {players.map((p) => (
+                  <option key={p.id} value={p.id} disabled={p.id === editForm.playerB}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Гравець 2
+              <select
+                value={editForm.playerB}
+                onChange={(e) => updateEditPlayer('playerB', e.target.value)}
+              >
+                {players.map((p) => (
+                  <option key={p.id} value={p.id} disabled={p.id === editForm.playerA}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Рахунок (Гравець 1)
+              <input
+                type="number"
+                min="0"
+                value={editForm.gamesA}
+                onChange={(e) => setEditForm((f) => ({ ...f, gamesA: e.target.value }))}
+              />
+            </label>
+            <label>
+              Рахунок (Гравець 2)
+              <input
+                type="number"
+                min="0"
+                value={editForm.gamesB}
+                onChange={(e) => setEditForm((f) => ({ ...f, gamesB: e.target.value }))}
+              />
+            </label>
+            <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
+              <button type="submit" disabled={saving}>
+                {saving ? 'Збереження...' : 'Зберегти зміни'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setEditingId(null)}
+              >
+                Скасувати
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : (
+        <section className="card">
+          <h2 className="card-title">Додати корти</h2>
+          <form onSubmit={handleCreateCourts}>
+            <div className="batch-list">
+              {courtRows.map((row, idx) => (
+                <div key={idx} className="batch-slot">
+                  <div className="batch-slot-head">
+                    <strong>Корт {idx + 1}</strong>
+                    {courtRows.length > 1 ? (
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => removeCourtRow(idx)}
+                        aria-label="Відмінити корт"
+                      >
+                        -
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="match-row-grid">
+                    <label>
+                      Гравець 1
+                      <select
+                        value={row.playerA}
+                        onChange={(e) => updateCourtRow(idx, { playerA: e.target.value })}
+                      >
+                        {players.map((p) => (
+                          <option key={p.id} value={p.id} disabled={p.id === row.playerB}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label>
+                      Гравець 2
+                      <select
+                        value={row.playerB}
+                        onChange={(e) => updateCourtRow(idx, { playerB: e.target.value })}
+                      >
+                        {players.map((p) => (
+                          <option key={p.id} value={p.id} disabled={p.id === row.playerA}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label>
+                      Рахунок (Гравець 1)
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.gamesA}
+                        onChange={(e) => updateCourtRow(idx, { gamesA: e.target.value })}
+                      />
+                    </label>
+
+                    <label>
+                      Рахунок (Гравець 2)
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.gamesB}
+                        onChange={(e) => updateCourtRow(idx, { gamesB: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="row-actions">
+              <button type="submit" disabled={saving || courtRows.length === 0}>
+                {saving ? 'Збереження...' : 'Зберегти'}
+              </button>
+              {courtRows.length < MAX_COURTS ? (
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => setEditingId(null)}
+                  onClick={addCourtRow}
                 >
-                  Скасувати
+                  + Додати корт
                 </button>
-              </div>
-            </form>
-          </section>
-        ) : (
-          <section className="card">
-            <h2 className="card-title">Додати гейми</h2>
-            <form onSubmit={handleCreateGames}>
-              <div className="batch-list">
-                {gameRows.map((row, idx) => (
-                  <div key={idx} className="batch-slot">
-                    <div className="batch-slot-head">
-                      <strong>Гейм {idx + 1}</strong>
-                      {gameRows.length > 1 ? (
-                        <button
-                          type="button"
-                          className="danger"
-                          onClick={() => removeGameRow(idx)}
-                          aria-label="Відмінити гейм"
-                        >
-                          -
-                        </button>
-                      ) : null}
-                    </div>
+              ) : null}
+            </div>
+          </form>
+        </section>
+      )}
 
-                    <div className="match-row-grid">
-                      <label>
-                        Гравець 1
-                        <select
-                          value={row.playerA}
-                          onChange={(e) => updateGameRow(idx, { playerA: e.target.value })}
-                        >
-                          {players.map((p) => (
-                            <option key={p.id} value={p.id} disabled={p.id === row.playerB}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label>
-                        Гравець 2
-                        <select
-                          value={row.playerB}
-                          onChange={(e) => updateGameRow(idx, { playerB: e.target.value })}
-                        >
-                          {players.map((p) => (
-                            <option key={p.id} value={p.id} disabled={p.id === row.playerA}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label>
-                        Рахунок (Гравець 1)
-                        <input
-                          type="number"
-                          min="0"
-                          value={row.gamesA}
-                          onChange={(e) => updateGameRow(idx, { gamesA: e.target.value })}
-                        />
-                      </label>
-
-                      <label>
-                        Рахунок (Гравець 2)
-                        <input
-                          type="number"
-                          min="0"
-                          value={row.gamesB}
-                          onChange={(e) => updateGameRow(idx, { gamesB: e.target.value })}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="row-actions">
-                <button type="submit" disabled={saving || gameRows.length === 0}>
-                  {saving ? 'Збереження...' : 'Зберегти'}
-                </button>
-                {gameRows.length < MAX_GAMES ? (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={addGameRow}
-                  >
-                    + Додати гейм
-                  </button>
-                ) : null}
-              </div>
-            </form>
-          </section>
-        )
-      ) : (
+      {!session ? (
         <section className="card">
           <h2 className="card-title">Вхід для адміністратора</h2>
           <form onSubmit={handleLogin} className="form-grid">
@@ -672,7 +673,7 @@ export default function App() {
             </div>
           </form>
         </section>
-      )}
+      ) : null}
     </div>
   );
 }
