@@ -12,12 +12,20 @@ const supabase =
 const MAX_COURTS = 5;
 const DEFAULT_COURTS_COUNT = 2;
 
+function normalizeScoreInput(rawValue) {
+  if (rawValue === '') return '';
+  const digitsOnly = String(rawValue).replace(/[^\d]/g, '');
+  if (digitsOnly === '') return '';
+  if (/^0+$/.test(digitsOnly)) return '0';
+  return digitsOnly.replace(/^0+/, '');
+}
+
 function createCourtRow() {
   return {
     playerA: '',
     playerB: '',
-    gamesA: '0',
-    gamesB: '0',
+    gamesA: '',
+    gamesB: '',
   };
 }
 
@@ -86,12 +94,7 @@ export default function App() {
 
   const [courtRows, setCourtRows] = useState(() => createInitialCourts());
   const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({
-    playerA: '',
-    playerB: '',
-    gamesA: '0',
-    gamesB: '0',
-  });
+  const [editForm, setEditForm] = useState(() => createCourtRow());
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -185,24 +188,36 @@ export default function App() {
   }
 
   function updateCourtRow(index, patch) {
+    const normalizedPatch = { ...patch };
+    if (normalizedPatch.gamesA !== undefined) {
+      normalizedPatch.gamesA = normalizeScoreInput(normalizedPatch.gamesA);
+    }
+    if (normalizedPatch.gamesB !== undefined) {
+      normalizedPatch.gamesB = normalizeScoreInput(normalizedPatch.gamesB);
+    }
+
     setCourtRows((prev) =>
       prev.map((item, idx) => {
         if (idx !== index) return item;
-        const nextA = patch.playerA !== undefined ? patch.playerA : item.playerA;
-        const nextB = patch.playerB !== undefined ? patch.playerB : item.playerB;
+        const nextA =
+          normalizedPatch.playerA !== undefined
+            ? normalizedPatch.playerA
+            : item.playerA;
+        const nextB =
+          normalizedPatch.playerB !== undefined
+            ? normalizedPatch.playerB
+            : item.playerB;
 
-        if (nextA && nextB && nextA === nextB && players.length > 1) {
-          if (patch.playerA !== undefined) {
-            const altB = players.find((p) => p.id !== nextA)?.id || nextB;
-            return { ...item, ...patch, playerA: nextA, playerB: altB };
+        if (nextA && nextB && nextA === nextB) {
+          if (normalizedPatch.playerA !== undefined) {
+            return { ...item, ...normalizedPatch, playerA: nextA, playerB: '' };
           }
-          if (patch.playerB !== undefined) {
-            const altA = players.find((p) => p.id !== nextB)?.id || nextA;
-            return { ...item, ...patch, playerA: altA, playerB: nextB };
+          if (normalizedPatch.playerB !== undefined) {
+            return { ...item, ...normalizedPatch, playerA: '', playerB: nextB };
           }
         }
 
-        return { ...item, ...patch };
+        return { ...item, ...normalizedPatch };
       })
     );
   }
@@ -212,13 +227,11 @@ export default function App() {
       const nextA = field === 'playerA' ? value : prev.playerA;
       const nextB = field === 'playerB' ? value : prev.playerB;
 
-      if (nextA && nextB && nextA === nextB && players.length > 1) {
+      if (nextA && nextB && nextA === nextB) {
         if (field === 'playerA') {
-          const altB = players.find((p) => p.id !== nextA)?.id || nextB;
-          return { ...prev, playerA: nextA, playerB: altB };
+          return { ...prev, playerA: nextA, playerB: '' };
         }
-        const altA = players.find((p) => p.id !== nextB)?.id || nextA;
-        return { ...prev, playerA: altA, playerB: nextB };
+        return { ...prev, playerA: '', playerB: nextB };
       }
 
       return { ...prev, [field]: value };
@@ -241,12 +254,19 @@ export default function App() {
   }
 
   function validateScoreInput(pA, pB, gAStr, gBStr, labelPrefix = '') {
+    if (!pA || !pB) {
+      return `${labelPrefix}Оберіть обох гравців.`;
+    }
+    if (pA === pB) {
+      return `${labelPrefix}Оберіть двох різних гравців.`;
+    }
+    if (String(gAStr).trim() === '' || String(gBStr).trim() === '') {
+      return `${labelPrefix}Введіть рахунок для обох гравців.`;
+    }
+
     const gA = Number(gAStr);
     const gB = Number(gBStr);
 
-    if (!pA || !pB || pA === pB) {
-      return `${labelPrefix}Оберіть двох різних гравців.`;
-    }
     if (!Number.isInteger(gA) || !Number.isInteger(gB) || gA < 0 || gB < 0 || gA === gB) {
       return `${labelPrefix}Введіть коректний рахунок без нічиєї (наприклад, 3 і 1).`;
     }
@@ -498,8 +518,14 @@ export default function App() {
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={editForm.gamesA}
-                onChange={(e) => setEditForm((f) => ({ ...f, gamesA: e.target.value }))}
+                onChange={(e) =>
+                  setEditForm((f) => ({
+                    ...f,
+                    gamesA: normalizeScoreInput(e.target.value),
+                  }))
+                }
               />
             </label>
             <label>
@@ -507,8 +533,14 @@ export default function App() {
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={editForm.gamesB}
-                onChange={(e) => setEditForm((f) => ({ ...f, gamesB: e.target.value }))}
+                onChange={(e) =>
+                  setEditForm((f) => ({
+                    ...f,
+                    gamesB: normalizeScoreInput(e.target.value),
+                  }))
+                }
               />
             </label>
             <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
@@ -582,6 +614,7 @@ export default function App() {
                       <input
                         type="number"
                         min="0"
+                        placeholder="0"
                         value={row.gamesA}
                         onChange={(e) => updateCourtRow(idx, { gamesA: e.target.value })}
                       />
@@ -592,6 +625,7 @@ export default function App() {
                       <input
                         type="number"
                         min="0"
+                        placeholder="0"
                         value={row.gamesB}
                         onChange={(e) => updateCourtRow(idx, { gamesB: e.target.value })}
                       />
