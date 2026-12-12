@@ -129,8 +129,9 @@ export default function App() {
     monthly_reset_at: getDefaultMonthStartIso(),
   }));
 
-  const [collapsedTournament, setCollapsedTournament] = useState(false);
-  const [collapsedMonthly, setCollapsedMonthly] = useState(false);
+  const [collapsedTournament, setCollapsedTournament] = useState(true);
+  const [collapsedMonthly, setCollapsedMonthly] = useState(true);
+  const [collapsedHistory, setCollapsedHistory] = useState(true);
 
   const [session, setSession] = useState(null);
   const [showLoginModal, setShowLoginModal] = useState(() => hasAdminQueryParam());
@@ -273,14 +274,43 @@ export default function App() {
     setEditingId(null);
   }
 
-  async function updateResetTimestamp(column, confirmText) {
-    if (!supabase || !isAdmin) return;
-    if (!window.confirm(confirmText)) return;
+  async function handleResetTournament() {
+    if (!supabase) return;
+    if (
+      !window.confirm(
+        'Скинути таблицю поточного турніру? Місячна таблиця та історія матчів залишаться без змін.'
+      )
+    ) {
+      return;
+    }
     setError('');
     setResetting(true);
     const { error: updErr } = await supabase
       .from('league_settings')
-      .update({ [column]: new Date().toISOString() })
+      .update({ tournament_reset_at: new Date().toISOString() })
+      .eq('id', 1);
+    setResetting(false);
+    if (updErr) {
+      setError(updErr.message);
+      return;
+    }
+    await loadData();
+  }
+
+  async function handleResetMonthly() {
+    if (!supabase || !isAdmin) return;
+    if (
+      !window.confirm(
+        'Скинути таблицю за 1 місяць? Усі очки в місячній таблиці обнуляться.'
+      )
+    ) {
+      return;
+    }
+    setError('');
+    setResetting(true);
+    const { error: updErr } = await supabase
+      .from('league_settings')
+      .update({ monthly_reset_at: new Date().toISOString() })
       .eq('id', 1);
     setResetting(false);
     if (updErr) {
@@ -380,6 +410,7 @@ export default function App() {
 
   function startEdit(match) {
     if (!isAdmin) return;
+    setCollapsedHistory(false);
     setEditingId(match.id);
     setEditForm({
       playerA: match.player_a_id,
@@ -466,22 +497,15 @@ export default function App() {
         <div className="batch-slot-head" style={{ marginBottom: collapsedTournament ? 0 : 12 }}>
           <h2 className="card-title" style={{ margin: 0 }}>Турнірна таблиця (поточний турнір)</h2>
           <div className="row-actions">
-            {isAdmin ? (
-              <button
-                type="button"
-                className="secondary"
-                style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
-                disabled={resetting}
-                onClick={() =>
-                  updateResetTimestamp(
-                    'tournament_reset_at',
-                    'Скинути таблицю поточного турніру? Місячна таблиця та історія матчів залишаться без змін.'
-                  )
-                }
-              >
-                Скинути турнір
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="secondary"
+              style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
+              disabled={resetting}
+              onClick={handleResetTournament}
+            >
+              Скинути турнір
+            </button>
             <button
               type="button"
               className="secondary"
@@ -509,12 +533,7 @@ export default function App() {
                 type="button"
                 className="danger"
                 disabled={resetting}
-                onClick={() =>
-                  updateResetTimestamp(
-                    'monthly_reset_at',
-                    'Скинути таблицю за 1 місяць? Усі очки в місячній таблиці обнуляться.'
-                  )
-                }
+                onClick={handleResetMonthly}
               >
                 Скинути місяць
               </button>
@@ -535,36 +554,48 @@ export default function App() {
       </section>
 
       <section className="card">
-        <h2 className="card-title">Історія матчів</h2>
-        {matches.length === 0 ? (
-          <p className="muted">Матчів ще немає.</p>
-        ) : (
-          matches.map((m) => {
-            const nameA = playerMap.get(m.player_a_id) || 'Гравець A';
-            const nameB = playerMap.get(m.player_b_id) || 'Гравець B';
-            return (
-              <div className="match-item" key={m.id}>
-                <div>
+        <div className="batch-slot-head" style={{ marginBottom: collapsedHistory ? 0 : 12 }}>
+          <h2 className="card-title" style={{ margin: 0 }}>Історія матчів</h2>
+          <button
+            type="button"
+            className="secondary"
+            style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
+            onClick={() => setCollapsedHistory((v) => !v)}
+          >
+            {collapsedHistory ? 'Розгорнути' : 'Згорнути'}
+          </button>
+        </div>
+        {!collapsedHistory ? (
+          matches.length === 0 ? (
+            <p className="muted">Матчів ще немає.</p>
+          ) : (
+            matches.map((m) => {
+              const nameA = playerMap.get(m.player_a_id) || 'Гравець A';
+              const nameB = playerMap.get(m.player_b_id) || 'Гравець B';
+              return (
+                <div className="match-item" key={m.id}>
                   <div>
-                    <span className={m.games_a > m.games_b ? 'winner-name' : ''}>{nameA}</span>
-                    {' vs '}
-                    <span className={m.games_b > m.games_a ? 'winner-name' : ''}>{nameB}</span>
+                    <div>
+                      <span className={m.games_a > m.games_b ? 'winner-name' : ''}>{nameA}</span>
+                      {' vs '}
+                      <span className={m.games_b > m.games_a ? 'winner-name' : ''}>{nameB}</span>
+                    </div>
+                    <div className="muted">{new Date(m.played_at).toLocaleString('uk-UA')}</div>
                   </div>
-                  <div className="muted">{new Date(m.played_at).toLocaleString('uk-UA')}</div>
+                  <div className="row-actions">
+                    <span className="match-score">{m.games_a} : {m.games_b}</span>
+                    {isAdmin ? (
+                      <>
+                        <button className="secondary" onClick={() => startEdit(m)}>Ред.</button>
+                        <button className="danger" onClick={() => handleDelete(m.id)}>Вид.</button>
+                      </>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="row-actions">
-                  <span className="match-score">{m.games_a} : {m.games_b}</span>
-                  {isAdmin ? (
-                    <>
-                      <button className="secondary" onClick={() => startEdit(m)}>Ред.</button>
-                      <button className="danger" onClick={() => handleDelete(m.id)}>Вид.</button>
-                    </>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })
-        )}
+              );
+            })
+          )
+        ) : null}
       </section>
 
       {isAdmin && editingId ? (
