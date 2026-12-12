@@ -88,7 +88,7 @@ function computeStandings(players, matches) {
   });
 }
 
-function StandingsTable({ standings }) {
+function StandingsTable({ standings, footerRow = null }) {
   return (
     <div className="table-wrap">
       <table>
@@ -115,6 +115,7 @@ function StandingsTable({ standings }) {
               <td className="place">{idx + 1}</td>
             </tr>
           ))}
+          {footerRow}
         </tbody>
       </table>
     </div>
@@ -463,6 +464,22 @@ export default function App() {
     await loadData();
   }
 
+  const tournamentResetFooterRow = (
+    <tr>
+      <td colSpan={7} style={{ paddingTop: 12, textAlign: 'right' }}>
+        <button
+          type="button"
+          className="secondary"
+          style={{ minHeight: 34, padding: '6px 12px', fontSize: '0.82rem' }}
+          disabled={resetting}
+          onClick={handleResetTournament}
+        >
+          Скинути турнір
+        </button>
+      </td>
+    </tr>
+  );
+
   return (
     <div className="app">
       <header className="header">
@@ -496,28 +513,24 @@ export default function App() {
       <section className="card">
         <div className="batch-slot-head" style={{ marginBottom: collapsedTournament ? 0 : 12 }}>
           <h2 className="card-title" style={{ margin: 0 }}>Турнірна таблиця (поточний турнір)</h2>
-          <div className="row-actions">
-            <button
-              type="button"
-              className="secondary"
-              style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
-              disabled={resetting}
-              onClick={handleResetTournament}
-            >
-              Скинути турнір
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
-              onClick={() => setCollapsedTournament((v) => !v)}
-            >
-              {collapsedTournament ? 'Розгорнути' : 'Згорнути'}
-            </button>
-          </div>
+          <button
+            type="button"
+            className="secondary"
+            style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
+            onClick={() => setCollapsedTournament((v) => !v)}
+          >
+            {collapsedTournament ? 'Розгорнути' : 'Згорнути'}
+          </button>
         </div>
         {!collapsedTournament ? (
-          loading ? <p className="muted">Завантаження...</p> : <StandingsTable standings={tournamentStandings} />
+          loading ? (
+            <p className="muted">Завантаження...</p>
+          ) : (
+            <StandingsTable
+              standings={tournamentStandings}
+              footerRow={tournamentResetFooterRow}
+            />
+          )
         ) : null}
       </section>
 
