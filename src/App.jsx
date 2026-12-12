@@ -9,42 +9,20 @@ const supabase =
     ? createClient(supabaseUrl, supabaseAnonKey)
     : null;
 
-const MAX_GAMES = 5;
-const DEFAULT_GAMES_COUNT = 2;
+const MAX_COURTS = 5;
+const DEFAULT_COURTS_COUNT = 2;
 
-function pickDistinctPair(playersList = [], preferredA = '', preferredB = '') {
-  if (playersList.length === 0) {
-    return { playerA: '', playerB: '' };
-  }
-  if (playersList.length === 1) {
-    return { playerA: playersList[0].id, playerB: playersList[0].id };
-  }
-
-  const ids = playersList.map((p) => p.id);
-  const a = ids.includes(preferredA) ? preferredA : ids[0];
-  let b = ids.includes(preferredB) ? preferredB : ids[1];
-
-  if (a === b) {
-    b = ids.find((id) => id !== a) || a;
-  }
-
-  return { playerA: a, playerB: b };
-}
-
-function createGameRow(playersList = []) {
-  const { playerA, playerB } = pickDistinctPair(playersList);
+function createCourtRow() {
   return {
-    playerA,
-    playerB,
-    gamesA: '3',
-    gamesB: '1',
+    playerA: '',
+    playerB: '',
+    gamesA: '',
+    gamesB: '',
   };
 }
 
-function createInitialGames(playersList = []) {
-  return Array.from({ length: DEFAULT_GAMES_COUNT }, () =>
-    createGameRow(playersList)
-  );
+function createInitialCourts() {
+  return Array.from({ length: DEFAULT_COURTS_COUNT }, () => createCourtRow());
 }
 
 function computeStandings(players, matches) {
@@ -106,14 +84,9 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const [gameRows, setGameRows] = useState(() => createInitialGames());
+  const [courtRows, setCourtRows] = useState(() => createInitialCourts());
   const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({
-    playerA: '',
-    playerB: '',
-    gamesA: '3',
-    gamesB: '1',
-  });
+  const [editForm, setEditForm] = useState(() => createCourtRow());
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -142,17 +115,8 @@ export default function App() {
     if (pErr || mErr) {
       setError(pErr?.message || mErr?.message || 'Помилка завантаження даних');
     } else {
-      const list = playersData || [];
-      setPlayers(list);
+      setPlayers(playersData || []);
       setMatches(matchesData || []);
-      if (list.length >= 2) {
-        setGameRows((prev) =>
-          prev.map((row) => {
-            const pair = pickDistinctPair(list, row.playerA, row.playerB);
-            return { ...row, ...pair };
-          })
-        );
-      }
     }
     setLoading(false);
   }
@@ -215,21 +179,19 @@ export default function App() {
     setEditingId(null);
   }
 
-  function updateGameRow(index, patch) {
-    setGameRows((prev) =>
+  function updateCourtRow(index, patch) {
+    setCourtRows((prev) =>
       prev.map((item, idx) => {
         if (idx !== index) return item;
         const nextA = patch.playerA !== undefined ? patch.playerA : item.playerA;
         const nextB = patch.playerB !== undefined ? patch.playerB : item.playerB;
 
-        if (nextA && nextB && nextA === nextB && players.length > 1) {
+        if (nextA && nextB && nextA === nextB) {
           if (patch.playerA !== undefined) {
-            const altB = players.find((p) => p.id !== nextA)?.id || nextB;
-            return { ...item, ...patch, playerA: nextA, playerB: altB };
+            return { ...item, ...patch, playerA: nextA, playerB: '' };
           }
           if (patch.playerB !== undefined) {
-            const altA = players.find((p) => p.id !== nextB)?.id || nextA;
-            return { ...item, ...patch, playerA: altA, playerB: nextB };
+            return { ...item, ...patch, playerA: '', playerB: nextB };
           }
         }
 
@@ -243,61 +205,66 @@ export default function App() {
       const nextA = field === 'playerA' ? value : prev.playerA;
       const nextB = field === 'playerB' ? value : prev.playerB;
 
-      if (nextA && nextB && nextA === nextB && players.length > 1) {
+      if (nextA && nextB && nextA === nextB) {
         if (field === 'playerA') {
-          const altB = players.find((p) => p.id !== nextA)?.id || nextB;
-          return { ...prev, playerA: nextA, playerB: altB };
+          return { ...prev, playerA: nextA, playerB: '' };
         }
-        const altA = players.find((p) => p.id !== nextB)?.id || nextA;
-        return { ...prev, playerA: altA, playerB: nextB };
+        return { ...prev, playerA: '', playerB: nextB };
       }
 
       return { ...prev, [field]: value };
     });
   }
 
-  function addGameRow() {
+  function addCourtRow() {
     setError('');
-    setGameRows((prev) =>
-      prev.length >= MAX_GAMES ? prev : [...prev, createGameRow(players)]
+    setCourtRows((prev) =>
+      prev.length >= MAX_COURTS ? prev : [...prev, createCourtRow()]
     );
   }
 
-  function removeGameRow(index) {
+  function removeCourtRow(index) {
     setError('');
-    setGameRows((prev) => {
+    setCourtRows((prev) => {
       if (prev.length <= 1) return prev;
       return prev.filter((_, idx) => idx !== index);
     });
   }
 
   function validateScoreInput(pA, pB, gAStr, gBStr, labelPrefix = '') {
+    if (!pA || !pB) {
+      return `${labelPrefix}Оберіть обох гравців.`;
+    }
+    if (pA === pB) {
+      return `${labelPrefix}Оберіть двох різних гравців.`;
+    }
+    if (String(gAStr).trim() === '' || String(gBStr).trim() === '') {
+      return `${labelPrefix}Введіть рахунок для обох гравців.`;
+    }
+
     const gA = Number(gAStr);
     const gB = Number(gBStr);
 
-    if (!pA || !pB || pA === pB) {
-      return `${labelPrefix}Оберіть двох різних гравців.`;
-    }
     if (!Number.isInteger(gA) || !Number.isInteger(gB) || gA < 0 || gB < 0 || gA === gB) {
       return `${labelPrefix}Введіть коректний рахунок без нічиєї (наприклад, 3 і 1).`;
     }
     return null;
   }
 
-  async function handleCreateGames(e) {
+  async function handleCreateCourts(e) {
     e.preventDefault();
     setError('');
     if (!supabase || !isAdmin) return;
 
-    if (gameRows.length === 0) {
-      setError('Додайте хоча б один гейм.');
+    if (courtRows.length === 0) {
+      setError('Додайте хоча б один корт.');
       return;
     }
 
     const payloads = [];
-    for (let i = 0; i < gameRows.length; i += 1) {
-      const row = gameRows[i];
-      const prefix = gameRows.length > 1 ? `Гейм ${i + 1}: ` : '';
+    for (let i = 0; i < courtRows.length; i += 1) {
+      const row = courtRows[i];
+      const prefix = courtRows.length > 1 ? `Корт ${i + 1}: ` : '';
       const msg = validateScoreInput(
         row.playerA,
         row.playerB,
@@ -326,7 +293,7 @@ export default function App() {
       return;
     }
 
-    setGameRows(createInitialGames(players));
+    setCourtRows(createInitialCourts());
     await loadData();
   }
 
@@ -424,7 +391,7 @@ export default function App() {
                   <th>Ігри</th>
                   <th>Перемога</th>
                   <th>Поразка</th>
-                  <th>Рахунок</th>
+                  <th>забиті/пропущені</th>
                   <th>Очки</th>
                   <th>Місце</th>
                 </tr>
@@ -436,7 +403,7 @@ export default function App() {
                     <td>{row.played}</td>
                     <td>{row.wins}</td>
                     <td>{row.losses}</td>
-                    <td>{row.gamesWon}:{row.gamesLost}</td>
+                    <td>{row.gamesWon}/{row.gamesLost}</td>
                     <td className="pts">{row.points}</td>
                     <td className="place">{idx + 1}</td>
                   </tr>
@@ -494,7 +461,7 @@ export default function App() {
       {isAdmin ? (
         editingId ? (
           <section className="card">
-            <h2 className="card-title">Редагувати гейм</h2>
+            <h2 className="card-title">Редагувати корт</h2>
             <form onSubmit={handleSaveEdit} className="form-grid">
               <label>
                 Гравець 1
@@ -502,6 +469,7 @@ export default function App() {
                   value={editForm.playerA}
                   onChange={(e) => updateEditPlayer('playerA', e.target.value)}
                 >
+                  <option value="">Оберіть гравця</option>
                   {players.map((p) => (
                     <option key={p.id} value={p.id} disabled={p.id === editForm.playerB}>
                       {p.name}
@@ -515,6 +483,7 @@ export default function App() {
                   value={editForm.playerB}
                   onChange={(e) => updateEditPlayer('playerB', e.target.value)}
                 >
+                  <option value="">Оберіть гравця</option>
                   {players.map((p) => (
                     <option key={p.id} value={p.id} disabled={p.id === editForm.playerA}>
                       {p.name}
@@ -527,6 +496,7 @@ export default function App() {
                 <input
                   type="number"
                   min="0"
+                  placeholder="0"
                   value={editForm.gamesA}
                   onChange={(e) => setEditForm((f) => ({ ...f, gamesA: e.target.value }))}
                 />
@@ -536,6 +506,7 @@ export default function App() {
                 <input
                   type="number"
                   min="0"
+                  placeholder="0"
                   value={editForm.gamesB}
                   onChange={(e) => setEditForm((f) => ({ ...f, gamesB: e.target.value }))}
                 />
@@ -556,19 +527,19 @@ export default function App() {
           </section>
         ) : (
           <section className="card">
-            <h2 className="card-title">Додати гейми</h2>
-            <form onSubmit={handleCreateGames}>
+            <h2 className="card-title">Додати корти</h2>
+            <form onSubmit={handleCreateCourts}>
               <div className="batch-list">
-                {gameRows.map((row, idx) => (
+                {courtRows.map((row, idx) => (
                   <div key={idx} className="batch-slot">
                     <div className="batch-slot-head">
-                      <strong>Гейм {idx + 1}</strong>
-                      {gameRows.length > 1 ? (
+                      <strong>Корт {idx + 1}</strong>
+                      {courtRows.length > 1 ? (
                         <button
                           type="button"
                           className="danger"
-                          onClick={() => removeGameRow(idx)}
-                          aria-label="Відмінити гейм"
+                          onClick={() => removeCourtRow(idx)}
+                          aria-label="Відмінити корт"
                         >
                           -
                         </button>
@@ -580,8 +551,9 @@ export default function App() {
                         Гравець 1
                         <select
                           value={row.playerA}
-                          onChange={(e) => updateGameRow(idx, { playerA: e.target.value })}
+                          onChange={(e) => updateCourtRow(idx, { playerA: e.target.value })}
                         >
+                          <option value="">Оберіть гравця</option>
                           {players.map((p) => (
                             <option key={p.id} value={p.id} disabled={p.id === row.playerB}>
                               {p.name}
@@ -594,8 +566,9 @@ export default function App() {
                         Гравець 2
                         <select
                           value={row.playerB}
-                          onChange={(e) => updateGameRow(idx, { playerB: e.target.value })}
+                          onChange={(e) => updateCourtRow(idx, { playerB: e.target.value })}
                         >
+                          <option value="">Оберіть гравця</option>
                           {players.map((p) => (
                             <option key={p.id} value={p.id} disabled={p.id === row.playerA}>
                               {p.name}
@@ -609,8 +582,9 @@ export default function App() {
                         <input
                           type="number"
                           min="0"
+                          placeholder="0"
                           value={row.gamesA}
-                          onChange={(e) => updateGameRow(idx, { gamesA: e.target.value })}
+                          onChange={(e) => updateCourtRow(idx, { gamesA: e.target.value })}
                         />
                       </label>
 
@@ -619,8 +593,9 @@ export default function App() {
                         <input
                           type="number"
                           min="0"
+                          placeholder="0"
                           value={row.gamesB}
-                          onChange={(e) => updateGameRow(idx, { gamesB: e.target.value })}
+                          onChange={(e) => updateCourtRow(idx, { gamesB: e.target.value })}
                         />
                       </label>
                     </div>
@@ -629,16 +604,16 @@ export default function App() {
               </div>
 
               <div className="row-actions">
-                <button type="submit" disabled={saving || gameRows.length === 0}>
+                <button type="submit" disabled={saving || courtRows.length === 0}>
                   {saving ? 'Збереження...' : 'Зберегти'}
                 </button>
-                {gameRows.length < MAX_GAMES ? (
+                {courtRows.length < MAX_COURTS ? (
                   <button
                     type="button"
                     className="secondary"
-                    onClick={addGameRow}
+                    onClick={addCourtRow}
                   >
-                    + Додати гейм
+                    + Додати корт
                   </button>
                 ) : null}
               </div>
