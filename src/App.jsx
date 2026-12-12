@@ -307,4 +307,149 @@ export default function App() {
     );
     if (!confirmed) return;
 
-    setError
+    setError('');
+    setResetting(true);
+    const nowIso = new Date().toISOString();
+    const { error: updErr } = await supabase
+      .from('league_settings')
+      .update({ tournament_reset_at: nowIso })
+      .eq('id', 1);
+    setResetting(false);
+
+    if (updErr) {
+      setError(updErr.message);
+      return;
+    }
+
+    await loadData();
+  }
+
+  async function handleResetMonthly() {
+    if (!supabase || !isAdmin) return;
+    const confirmed = window.confirm(
+      'Скинути таблицю за 1 місяць? Усі очки в місячній таблиці обнуляться.'
+    );
+    if (!confirmed) return;
+
+    setError('');
+    setResetting(true);
+    const nowIso = new Date().toISOString();
+    const { error: updErr } = await supabase
+      .from('league_settings')
+      .update({ monthly_reset_at: nowIso })
+      .eq('id', 1);
+    setResetting(false);
+
+    if (updErr) {
+      setError(updErr.message);
+      return;
+    }
+
+    await loadData();
+  }
+
+  function updateCourtRow(index, patch) {
+    const normalizedPatch = { ...patch };
+    if (normalizedPatch.gamesA !== undefined) {
+      normalizedPatch.gamesA = normalizeScoreInput(normalizedPatch.gamesA);
+    }
+    if (normalizedPatch.gamesB !== undefined) {
+      normalizedPatch.gamesB = normalizeScoreInput(normalizedPatch.gamesB);
+    }
+
+    setCourtRows((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== index) return item;
+        const nextA =
+          normalizedPatch.playerA !== undefined
+            ? normalizedPatch.playerA
+            : item.playerA;
+        const nextB =
+          normalizedPatch.playerB !== undefined
+            ? normalizedPatch.playerB
+            : item.playerB;
+
+        if (nextA && nextB && nextA === nextB) {
+          if (normalizedPatch.playerA !== undefined) {
+            return { ...item, ...normalizedPatch, playerA: nextA, playerB: '' };
+          }
+          if (normalizedPatch.playerB !== undefined) {
+            return { ...item, ...normalizedPatch, playerA: '', playerB: nextB };
+          }
+        }
+
+        return { ...item, ...normalizedPatch };
+      })
+    );
+  }
+
+  function updateEditPlayer(field, value) {
+    setEditForm((prev) => {
+      const nextA = field === 'playerA' ? value : prev.playerA;
+      const nextB = field === 'playerB' ? value : prev.playerB;
+
+      if (nextA && nextB && nextA === nextB) {
+        if (field === 'playerA') {
+          return { ...prev, playerA: nextA, playerB: '' };
+        }
+        return { ...prev, playerA: '', playerB: nextB };
+      }
+
+      return { ...prev, [field]: value };
+    });
+  }
+
+  function addCourtRow() {
+    setError('');
+    setCourtRows((prev) =>
+      prev.length >= MAX_COURTS ? prev : [...prev, createCourtRow()]
+    );
+  }
+
+  function removeCourtRow(index) {
+    setError('');
+    setCourtRows((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev.filter((_, idx) => idx !== index);
+    });
+  }
+
+  function validateScoreInput(pA, pB, gAStr, gBStr, labelPrefix = '') {
+    if (!pA || !pB) {
+      return `${labelPrefix}Оберіть обох гравців.`;
+    }
+    if (pA === pB) {
+      return `${labelPrefix}Оберіть двох різних гравців.`;
+    }
+    if (String(gAStr).trim() === '' || String(gBStr).trim() === '') {
+      return `${labelPrefix}Введіть рахунок для обох гравців.`;
+    }
+
+    const gA = Number(gAStr);
+    const gB = Number(gBStr);
+
+    if (
+      !Number.isInteger(gA) ||
+      !Number.isInteger(gB) ||
+      gA < 0 ||
+      gB < 0 ||
+      gA === gB
+    ) {
+      return `${labelPrefix}Введіть коректний рахунок без нічиєї (наприклад, 3 і 1).`;
+    }
+    return null;
+  }
+
+  async function handleCreateCourts(e) {
+    e.preventDefault();
+    setError('');
+    if (!supabase) return;
+
+    if (courtRows.length === 0) {
+      setError('Додайте хоча б один корт.');
+      return;
+    }
+
+    const payloads = [];
+    for (let i = 0; i < courtRows.length; i += 1) {
+      const row
