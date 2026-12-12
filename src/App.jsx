@@ -26,12 +26,7 @@ function normalizeScoreInput(rawValue) {
 }
 
 function createCourtRow() {
-  return {
-    playerA: '',
-    playerB: '',
-    gamesA: '',
-    gamesB: '',
-  };
+  return { playerA: '', playerB: '', gamesA: '', gamesB: '' };
 }
 
 function createInitialCourts() {
@@ -40,13 +35,11 @@ function createInitialCourts() {
 
 function hasAdminQueryParam() {
   if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  return params.has('admin');
+  return new URLSearchParams(window.location.search).has('admin');
 }
 
 function computeStandings(players, matches) {
   const map = new Map();
-
   for (const p of players) {
     map.set(p.id, {
       id: p.id,
@@ -68,7 +61,6 @@ function computeStandings(players, matches) {
 
     a.played += 1;
     b.played += 1;
-
     a.gamesWon += m.games_a;
     a.gamesLost += m.games_b;
     a.gamesDiff = a.gamesWon - a.gamesLost;
@@ -202,7 +194,6 @@ export default function App() {
 
   useEffect(() => {
     loadData();
-
     if (!supabase) return;
 
     supabase.auth.getSession().then(({ data }) => {
@@ -219,20 +210,8 @@ export default function App() {
 
     const channel = supabase
       .channel('league-realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'matches' },
-        () => {
-          loadData();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'league_settings' },
-        () => {
-          loadData();
-        }
-      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, loadData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'league_settings' }, loadData)
       .subscribe();
 
     return () => {
@@ -247,25 +226,22 @@ export default function App() {
     return m;
   }, [players]);
 
-  const tournamentMatches = useMemo(() => {
+  const tournamentStandings = useMemo(() => {
     const cutoff = new Date(settings.tournament_reset_at).getTime();
-    return matches.filter((m) => new Date(m.played_at).getTime() >= cutoff);
-  }, [matches, settings.tournament_reset_at]);
+    const filtered = matches.filter((m) => new Date(m.played_at).getTime() >= cutoff);
+    return computeStandings(players, filtered);
+  }, [players, matches, settings.tournament_reset_at]);
 
-  const monthlyMatches = useMemo(() => {
+  const monthlyStandings = useMemo(() => {
     const cutoff = new Date(settings.monthly_reset_at).getTime();
-    return matches.filter((m) => new Date(m.played_at).getTime() >= cutoff);
-  }, [matches, settings.monthly_reset_at]);
+    const filtered = matches.filter((m) => new Date(m.played_at).getTime() >= cutoff);
+    return computeStandings(players, filtered);
+  }, [players, matches, settings.monthly_reset_at]);
 
-  const tournamentStandings = useMemo(
-    () => computeStandings(players, tournamentMatches),
-    [players, tournamentMatches]
-  );
-
-  const monthlyStandings = useMemo(
-    () => computeStandings(players, monthlyMatches),
-    [players, monthlyMatches]
-  );
+  const monthlyResetLabel = useMemo(() => {
+    const d = new Date(settings.monthly_reset_at);
+    return Number.isNaN(d.getTime()) ? '' : `з ${d.toLocaleDateString('uk-UA')}`;
+  }, [settings.monthly_reset_at]);
 
   function closeLoginModal() {
     setShowLoginModal(false);
@@ -281,10 +257,7 @@ export default function App() {
     e.preventDefault();
     setLoginError('');
     if (!supabase) return;
-    const { error: authErr } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const { error: authErr } = await supabase.auth.signInWithPassword({ email, password });
     if (authErr) {
       setLoginError(authErr.message);
       return;
@@ -300,85 +273,38 @@ export default function App() {
     setEditingId(null);
   }
 
-  async function handleResetTournament() {
+  async function updateResetTimestamp(column, confirmText) {
     if (!supabase || !isAdmin) return;
-    const confirmed = window.confirm(
-      'Скинути таблицю поточного турніру? Місячна таблиця та історія матчів залишаться без змін.'
-    );
-    if (!confirmed) return;
-
+    if (!window.confirm(confirmText)) return;
     setError('');
     setResetting(true);
-    const nowIso = new Date().toISOString();
     const { error: updErr } = await supabase
       .from('league_settings')
-      .update({ tournament_reset_at: nowIso })
+      .update({ [column]: new Date().toISOString() })
       .eq('id', 1);
     setResetting(false);
-
     if (updErr) {
       setError(updErr.message);
       return;
     }
-
-    await loadData();
-  }
-
-  async function handleResetMonthly() {
-    if (!supabase || !isAdmin) return;
-    const confirmed = window.confirm(
-      'Скинути таблицю за 1 місяць? Усі очки в місячній таблиці обнуляться.'
-    );
-    if (!confirmed) return;
-
-    setError('');
-    setResetting(true);
-    const nowIso = new Date().toISOString();
-    const { error: updErr } = await supabase
-      .from('league_settings')
-      .update({ monthly_reset_at: nowIso })
-      .eq('id', 1);
-    setResetting(false);
-
-    if (updErr) {
-      setError(updErr.message);
-      return;
-    }
-
     await loadData();
   }
 
   function updateCourtRow(index, patch) {
-    const normalizedPatch = { ...patch };
-    if (normalizedPatch.gamesA !== undefined) {
-      normalizedPatch.gamesA = normalizeScoreInput(normalizedPatch.gamesA);
-    }
-    if (normalizedPatch.gamesB !== undefined) {
-      normalizedPatch.gamesB = normalizeScoreInput(normalizedPatch.gamesB);
-    }
+    const nextPatch = { ...patch };
+    if (nextPatch.gamesA !== undefined) nextPatch.gamesA = normalizeScoreInput(nextPatch.gamesA);
+    if (nextPatch.gamesB !== undefined) nextPatch.gamesB = normalizeScoreInput(nextPatch.gamesB);
 
     setCourtRows((prev) =>
       prev.map((item, idx) => {
         if (idx !== index) return item;
-        const nextA =
-          normalizedPatch.playerA !== undefined
-            ? normalizedPatch.playerA
-            : item.playerA;
-        const nextB =
-          normalizedPatch.playerB !== undefined
-            ? normalizedPatch.playerB
-            : item.playerB;
-
+        const nextA = nextPatch.playerA !== undefined ? nextPatch.playerA : item.playerA;
+        const nextB = nextPatch.playerB !== undefined ? nextPatch.playerB : item.playerB;
         if (nextA && nextB && nextA === nextB) {
-          if (normalizedPatch.playerA !== undefined) {
-            return { ...item, ...normalizedPatch, playerA: nextA, playerB: '' };
-          }
-          if (normalizedPatch.playerB !== undefined) {
-            return { ...item, ...normalizedPatch, playerA: '', playerB: nextB };
-          }
+          if (nextPatch.playerA !== undefined) return { ...item, ...nextPatch, playerA: nextA, playerB: '' };
+          if (nextPatch.playerB !== undefined) return { ...item, ...nextPatch, playerA: '', playerB: nextB };
         }
-
-        return { ...item, ...normalizedPatch };
+        return { ...item, ...nextPatch };
       })
     );
   }
@@ -387,55 +313,34 @@ export default function App() {
     setEditForm((prev) => {
       const nextA = field === 'playerA' ? value : prev.playerA;
       const nextB = field === 'playerB' ? value : prev.playerB;
-
       if (nextA && nextB && nextA === nextB) {
-        if (field === 'playerA') {
-          return { ...prev, playerA: nextA, playerB: '' };
-        }
+        if (field === 'playerA') return { ...prev, playerA: nextA, playerB: '' };
         return { ...prev, playerA: '', playerB: nextB };
       }
-
       return { ...prev, [field]: value };
     });
   }
 
   function addCourtRow() {
     setError('');
-    setCourtRows((prev) =>
-      prev.length >= MAX_COURTS ? prev : [...prev, createCourtRow()]
-    );
+    setCourtRows((prev) => (prev.length >= MAX_COURTS ? prev : [...prev, createCourtRow()]));
   }
 
   function removeCourtRow(index) {
     setError('');
-    setCourtRows((prev) => {
-      if (prev.length <= 1) return prev;
-      return prev.filter((_, idx) => idx !== index);
-    });
+    setCourtRows((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== index)));
   }
 
-  function validateScoreInput(pA, pB, gAStr, gBStr, labelPrefix = '') {
-    if (!pA || !pB) {
-      return `${labelPrefix}Оберіть обох гравців.`;
-    }
-    if (pA === pB) {
-      return `${labelPrefix}Оберіть двох різних гравців.`;
-    }
+  function validateScoreInput(pA, pB, gAStr, gBStr, prefix = '') {
+    if (!pA || !pB) return `${prefix}Оберіть обох гравців.`;
+    if (pA === pB) return `${prefix}Оберіть двох різних гравців.`;
     if (String(gAStr).trim() === '' || String(gBStr).trim() === '') {
-      return `${labelPrefix}Введіть рахунок для обох гравців.`;
+      return `${prefix}Введіть рахунок для обох гравців.`;
     }
-
     const gA = Number(gAStr);
     const gB = Number(gBStr);
-
-    if (
-      !Number.isInteger(gA) ||
-      !Number.isInteger(gB) ||
-      gA < 0 ||
-      gB < 0 ||
-      gA === gB
-    ) {
-      return `${labelPrefix}Введіть коректний рахунок без нічиєї (наприклад, 3 і 1).`;
+    if (!Number.isInteger(gA) || !Number.isInteger(gB) || gA < 0 || gB < 0 || gA === gB) {
+      return `${prefix}Введіть коректний рахунок без нічиєї (наприклад, 3 і 1).`;
     }
     return null;
   }
@@ -443,13 +348,349 @@ export default function App() {
   async function handleCreateCourts(e) {
     e.preventDefault();
     setError('');
-    if (!supabase) return;
-
-    if (courtRows.length === 0) {
-      setError('Додайте хоча б один корт.');
-      return;
-    }
+    if (!supabase || courtRows.length === 0) return;
 
     const payloads = [];
     for (let i = 0; i < courtRows.length; i += 1) {
-      const row
+      const row = courtRows[i];
+      const prefix = courtRows.length > 1 ? `Корт ${i + 1}: ` : '';
+      const msg = validateScoreInput(row.playerA, row.playerB, row.gamesA, row.gamesB, prefix);
+      if (msg) {
+        setError(msg);
+        return;
+      }
+      payloads.push({
+        player_a_id: row.playerA,
+        player_b_id: row.playerB,
+        games_a: Number(row.gamesA),
+        games_b: Number(row.gamesB),
+      });
+    }
+
+    setSaving(true);
+    const { error: insErr } = await supabase.from('matches').insert(payloads);
+    setSaving(false);
+    if (insErr) {
+      setError(insErr.message);
+      return;
+    }
+    setCourtRows(createInitialCourts());
+    await loadData();
+  }
+
+  function startEdit(match) {
+    if (!isAdmin) return;
+    setEditingId(match.id);
+    setEditForm({
+      playerA: match.player_a_id,
+      playerB: match.player_b_id,
+      gamesA: String(match.games_a),
+      gamesB: String(match.games_b),
+    });
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    setError('');
+    if (!supabase || !isAdmin || !editingId) return;
+
+    const msg = validateScoreInput(editForm.playerA, editForm.playerB, editForm.gamesA, editForm.gamesB);
+    if (msg) {
+      setError(msg);
+      return;
+    }
+
+    setSaving(true);
+    const { error: updErr } = await supabase
+      .from('matches')
+      .update({
+        player_a_id: editForm.playerA,
+        player_b_id: editForm.playerB,
+        games_a: Number(editForm.gamesA),
+        games_b: Number(editForm.gamesB),
+      })
+      .eq('id', editingId);
+    setSaving(false);
+    if (updErr) {
+      setError(updErr.message);
+      return;
+    }
+    setEditingId(null);
+    await loadData();
+  }
+
+  async function handleDelete(id) {
+    if (!supabase || !isAdmin) return;
+    setError('');
+    const { error: delErr } = await supabase.from('matches').delete().eq('id', id);
+    if (delErr) {
+      setError(delErr.message);
+      return;
+    }
+    if (editingId === id) setEditingId(null);
+    await loadData();
+  }
+
+  return (
+    <div className="app">
+      <header className="header">
+        <div>
+          <h1 className="title">Squash League</h1>
+          <p className="subtitle">Перемога = 1 очко, поразка = 0</p>
+        </div>
+
+        {session ? (
+          <div className="row-actions">
+            <span className="muted">
+              {session.user.email} {isAdmin ? '(admin)' : '(не admin)'}
+            </span>
+            <button className="secondary" onClick={handleLogout}>Вийти</button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="ghost-admin"
+            onClick={() => setShowLoginModal(true)}
+            aria-label="Вхід для адміністратора"
+            title="Адмін"
+          >
+            🔒
+          </button>
+        )}
+      </header>
+
+      {error ? <div className="error">{error}</div> : null}
+
+      <section className="card">
+        <div className="batch-slot-head" style={{ marginBottom: collapsedTournament ? 0 : 12 }}>
+          <h2 className="card-title" style={{ margin: 0 }}>Турнірна таблиця (поточний турнір)</h2>
+          <div className="row-actions">
+            {isAdmin ? (
+              <button
+                type="button"
+                className="secondary"
+                style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
+                disabled={resetting}
+                onClick={() =>
+                  updateResetTimestamp(
+                    'tournament_reset_at',
+                    'Скинути таблицю поточного турніру? Місячна таблиця та історія матчів залишаться без змін.'
+                  )
+                }
+              >
+                Скинути турнір
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="secondary"
+              style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
+              onClick={() => setCollapsedTournament((v) => !v)}
+            >
+              {collapsedTournament ? 'Розгорнути' : 'Згорнути'}
+            </button>
+          </div>
+        </div>
+        {!collapsedTournament ? (
+          loading ? <p className="muted">Завантаження...</p> : <StandingsTable standings={tournamentStandings} />
+        ) : null}
+      </section>
+
+      <section className="card">
+        <div className="batch-slot-head" style={{ marginBottom: collapsedMonthly ? 0 : 12 }}>
+          <div>
+            <h2 className="card-title" style={{ margin: 0 }}>Таблиця за 1 місяць</h2>
+            {monthlyResetLabel ? <div className="muted" style={{ marginTop: 2 }}>Період: {monthlyResetLabel}</div> : null}
+          </div>
+          <div className="row-actions">
+            {isAdmin ? (
+              <button
+                type="button"
+                className="danger"
+                disabled={resetting}
+                onClick={() =>
+                  updateResetTimestamp(
+                    'monthly_reset_at',
+                    'Скинути таблицю за 1 місяць? Усі очки в місячній таблиці обнуляться.'
+                  )
+                }
+              >
+                Скинути місяць
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="secondary"
+              style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.82rem' }}
+              onClick={() => setCollapsedMonthly((v) => !v)}
+            >
+              {collapsedMonthly ? 'Розгорнути' : 'Згорнути'}
+            </button>
+          </div>
+        </div>
+        {!collapsedMonthly ? (
+          loading ? <p className="muted">Завантаження...</p> : <StandingsTable standings={monthlyStandings} />
+        ) : null}
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Історія матчів</h2>
+        {matches.length === 0 ? (
+          <p className="muted">Матчів ще немає.</p>
+        ) : (
+          matches.map((m) => {
+            const nameA = playerMap.get(m.player_a_id) || 'Гравець A';
+            const nameB = playerMap.get(m.player_b_id) || 'Гравець B';
+            return (
+              <div className="match-item" key={m.id}>
+                <div>
+                  <div>
+                    <span className={m.games_a > m.games_b ? 'winner-name' : ''}>{nameA}</span>
+                    {' vs '}
+                    <span className={m.games_b > m.games_a ? 'winner-name' : ''}>{nameB}</span>
+                  </div>
+                  <div className="muted">{new Date(m.played_at).toLocaleString('uk-UA')}</div>
+                </div>
+                <div className="row-actions">
+                  <span className="match-score">{m.games_a} : {m.games_b}</span>
+                  {isAdmin ? (
+                    <>
+                      <button className="secondary" onClick={() => startEdit(m)}>Ред.</button>
+                      <button className="danger" onClick={() => handleDelete(m.id)}>Вид.</button>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      {isAdmin && editingId ? (
+        <section className="card">
+          <h2 className="card-title">Редагувати корт</h2>
+          <form onSubmit={handleSaveEdit} className="form-grid">
+            <label>
+              Гравець 1
+              <select value={editForm.playerA} onChange={(e) => updateEditPlayer('playerA', e.target.value)}>
+                <option value="">Оберіть гравця</option>
+                {players.map((p) => (
+                  <option key={p.id} value={p.id} disabled={p.id === editForm.playerB}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Гравець 2
+              <select value={editForm.playerB} onChange={(e) => updateEditPlayer('playerB', e.target.value)}>
+                <option value="">Оберіть гравця</option>
+                {players.map((p) => (
+                  <option key={p.id} value={p.id} disabled={p.id === editForm.playerA}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Рахунок (Гравець 1)
+              <input
+                type="number"
+                min="0"
+                placeholder="0"
+                value={editForm.gamesA}
+                onChange={(e) => setEditForm((f) => ({ ...f, gamesA: normalizeScoreInput(e.target.value) }))}
+              />
+            </label>
+            <label>
+              Рахунок (Гравець 2)
+              <input
+                type="number"
+                min="0"
+                placeholder="0"
+                value={editForm.gamesB}
+                onChange={(e) => setEditForm((f) => ({ ...f, gamesB: normalizeScoreInput(e.target.value) }))}
+              />
+            </label>
+            <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
+              <button type="submit" disabled={saving}>{saving ? 'Збереження...' : 'Зберегти зміни'}</button>
+              <button type="button" className="secondary" onClick={() => setEditingId(null)}>Скасувати</button>
+            </div>
+          </form>
+        </section>
+      ) : (
+        <section className="card">
+          <h2 className="card-title">Додати корти</h2>
+          <form onSubmit={handleCreateCourts}>
+            <div className="batch-list">
+              {courtRows.map((row, idx) => (
+                <div key={idx} className="batch-slot">
+                  <div className="batch-slot-head">
+                    <strong>Корт {idx + 1}</strong>
+                    {courtRows.length > 1 ? (
+                      <button type="button" className="danger" onClick={() => removeCourtRow(idx)} aria-label="Відмінити корт">
+                        -
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="match-row-grid">
+                    <label>
+                      Гравець 1
+                      <select value={row.playerA} onChange={(e) => updateCourtRow(idx, { playerA: e.target.value })}>
+                        <option value="">Оберіть гравця</option>
+                        {players.map((p) => (
+                          <option key={p.id} value={p.id} disabled={p.id === row.playerB}>{p.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Гравець 2
+                      <select value={row.playerB} onChange={(e) => updateCourtRow(idx, { playerB: e.target.value })}>
+                        <option value="">Оберіть гравця</option>
+                        {players.map((p) => (
+                          <option key={p.id} value={p.id} disabled={p.id === row.playerA}>{p.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Рахунок (Гравець 1)
+                      <input type="number" min="0" placeholder="0" value={row.gamesA} onChange={(e) => updateCourtRow(idx, { gamesA: e.target.value })} />
+                    </label>
+                    <label>
+                      Рахунок (Гравець 2)
+                      <input type="number" min="0" placeholder="0" value={row.gamesB} onChange={(e) => updateCourtRow(idx, { gamesB: e.target.value })} />
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="row-actions">
+              <button type="submit" disabled={saving || courtRows.length === 0}>
+                {saving ? 'Збереження...' : 'Зберегти'}
+              </button>
+              {courtRows.length < MAX_COURTS ? (
+                <button type="button" className="secondary" onClick={addCourtRow}>+ Додати корт</button>
+              ) : null}
+            </div>
+          </form>
+        </section>
+      )}
+
+      {showLoginModal && !session ? (
+        <div className="modal-backdrop" onClick={closeLoginModal}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="batch-slot-head">
+              <h2 className="card-title" style={{ margin: 0 }}>Вхід для адміністратора</h2>
+              <button type="button" className="secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={closeLoginModal}>
+                ✕
+              </button>
+            </div>
+            {loginError ? <div className="error">{loginError}</div> : null}
+            <form onSubmit={handleLogin} className="batch-list" style={{ marginBottom: 0 }}>
+              <label>Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+              <label>Пароль<input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+              <button type="submit">Увійти</button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
